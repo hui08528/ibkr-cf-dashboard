@@ -15,16 +15,22 @@ import { sendToDingtalk } from "./dingtalk.js";
 import { onRequestGet as marketHandler, usInstruments, cnInstruments } from "../market.js";
 import { onRequestGet as fearGreedHandler } from "../fear-greed.js";
 
-// 一轮评估内共享一次 /api/market 快照（premium_spread 需要同组全部溢价）
-let cnQuotesPromise = null;
-function getCnQuotes(env) {
-  if (!cnQuotesPromise) {
-    cnQuotesPromise = marketHandler({ env, request: { url: "http://localhost/" } })
+// 一轮评估内共享一次 /api/market 快照（premium_spread 需要同组全部溢价；
+// price_change_percent 用它取正确的昨收，避免 WS 昨收滞后导致的误报）
+let marketSnapshotPromise = null;
+function getMarketSnapshot(env) {
+  if (!marketSnapshotPromise) {
+    marketSnapshotPromise = marketHandler({ env, request: { url: "http://localhost/" } })
       .then((response) => response.json())
-      .then((body) => (Array.isArray(body.cnQuotes) ? body.cnQuotes : []))
-      .catch(() => []);
+      .catch(() => null);
   }
-  return cnQuotesPromise;
+  return marketSnapshotPromise;
+}
+
+function getCnQuotes(env) {
+  return getMarketSnapshot(env).then((body) =>
+    body && Array.isArray(body.cnQuotes) ? body.cnQuotes : []
+  );
 }
 
 // 一轮评估内共享一次恐慌贪婪指数（fear_greed_cross 用）
@@ -73,12 +79,17 @@ function nowLabel() {
 
 // 取实时行情：优先长桥 WS 内存价；无 WS 值时回退长桥一次性 REST 查询（自备超时）。
 // 返回 { price, previousClose, changePercent } 或 null。派生涨跌幅（quote-stream 不直接给）。
-function resolveLatest(symbol) {
+// fallbackPrevClose：快照里的正确昨收。WS 昨收可能滞后一交易日（启动时播种、WS 推送
+// 不含昨收），若 WS 昨收与快照昨收明显不同，优先用快照昨收，避免算错涨跌幅。
+function resolveLatest(symbol, fallbackPrevClose = null) {
   try {
     const quote = getLatest(symbol);
     if (!quote) return null;
     const price = num(quote.price);
-    const previousClose = num(quote.previousClose);
+    const wsPrev = num(quote.previousClose);
+    const snapPrev = num(fallbackPrevClose);
+    const previousClose =
+      wsPrev !== null && (snapPrev === null || Math.abs(wsPrev - snapPrev) < 1e-6) ? wsPrev : snapPrev;
     const changePercent = price && previousClose ? ((price - previousClose) / previousClose) * 100 : null;
     return { price, previousClose, changePercent };
   } catch {
@@ -86,8 +97,8 @@ function resolveLatest(symbol) {
   }
 }
 
-async function resolveQuote(symbol, env) {
-  const live = resolveLatest(symbol);
+async function resolveQuote(symbol, env, fallbackPrevClose = null) {
+  const live = resolveLatest(symbol, fallbackPrevClose);
   if (live) return live;
 
   // WS 未启动/未覆盖该标的：一次性 REST 兜底（用 instrument 的长桥代码，如 513100.SH）
@@ -173,7 +184,13 @@ export async function evaluateRule(rule, env = {}) {
   }
 
   if (kind === "price_change_percent") {
-    const live = await resolveQuote(symbol, env);
+    // 取快照昨收做分母校验：WS 昨收滞后（周末/重启后播种旧值）会算出错误涨跌幅。
+    const snapshot = await getMarketSnapshot(env);
+    const snapQuote = [...(snapshot?.quotes || []), ...(snapshot?.cnQuotes || [])].find(
+      (q) => q.symbol === symbol
+    );
+    const snapPrev = num(snapQuote?.previousClose);
+    const live = await resolveQuote(symbol, env, snapPrev);
     const changePercent = live?.changePercent;
     if (changePercent === null || changePercent === undefined) {
       return { triggered: false, skipped: true, reason: "无涨跌幅" };
@@ -253,7 +270,7 @@ export function isCnTradingHours(now = new Date()) {
  * @returns {Promise<{evaluated: number, triggered: number, notified: number, reason?: string}>}
  */
 export async function runAlertCycle(env = process.env) {
-  cnQuotesPromise = null; // 每轮重新取快照，避免 premium_spread 用上一轮缓存
+  marketSnapshotPromise = null; // 每轮重新取快照，避免 premium_spread 用上一轮缓存
   fearGreedPromise = null;
   if (String(env.ALERT_ENABLED || "true").toLowerCase() === "false") {
     return { evaluated: 0, triggered: 0, notified: 0, reason: "ALERT_ENABLED=false" };
@@ -311,7 +328,7 @@ export async function runAlertCycle(env = process.env) {
  * @returns {Promise<{evaluated: object, sent: {ok: boolean, errors?: string[]}}>}
  */
 export async function testAlert(rule, env = process.env) {
-  cnQuotesPromise = null; // 测试强制拉新快照
+  marketSnapshotPromise = null; // 测试强制拉新快照
   fearGreedPromise = null;
   const result = await evaluateRule(rule, env);
   const message = `${buildMessage(rule, result)}\n> 测试推送（未计入冷却）`;

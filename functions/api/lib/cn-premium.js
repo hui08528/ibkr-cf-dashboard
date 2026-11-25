@@ -28,18 +28,29 @@ async function fetchRemoteInfo(code) {
   const url = new URL(REMOTE_PREMIUM_URL);
   url.searchParams.set("codes", code);
 
-  const response = await fetch(url, {
-    headers: {
-      Accept: "application/json",
-      "x-api-token": REMOTE_PREMIUM_TOKEN,
-    },
-  });
+  // 云函数偶发失败（HTTP 非 2xx / 缺该 code）时重试一次，减少「某标的溢价取不到→
+  // 日报漏标的 / 告警跳过」的概率。成功时 5 分钟缓存兜底，重试成本可忽略。
+  const tryOnce = async () => {
+    const response = await fetch(url, {
+      headers: {
+        Accept: "application/json",
+        "x-api-token": REMOTE_PREMIUM_TOKEN,
+      },
+    });
+    if (!response.ok) throw new Error(`remote premium HTTP ${response.status}`);
+    const body = await response.json();
+    const row = body?.[code];
+    if (!row || typeof row !== "object") throw new Error(`remote premium missing ${code}`);
+    return row;
+  };
 
-  if (!response.ok) throw new Error(`remote premium HTTP ${response.status}`);
-
-  const body = await response.json();
-  const row = body?.[code];
-  if (!row || typeof row !== "object") throw new Error(`remote premium missing ${code}`);
+  let row;
+  try {
+    row = await tryOnce();
+  } catch (error) {
+    await sleep(600);
+    row = await tryOnce(); // 仍失败则向上抛，由 fetchQdiiPremium 的 catch 降级为 emptyInfo
+  }
 
   return {
     premiumRate: numOrNull(row.premiumRate),
@@ -49,6 +60,10 @@ async function fetchRemoteInfo(code) {
     turnoverRate: numOrNull(row.turnoverRate),
     navDate: row.navDate || "",
   };
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 let proxyDispatcherPromise;

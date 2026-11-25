@@ -366,7 +366,15 @@ function renderSingleColumn(q, markBy = {}) {
 // QDII 单组标的 → "每行一个指标"对比块（按溢价升序排列，同列对齐）
 // markBy 用于给特定标的的特定指标加标记（如 513300 溢价列加 ✅组内最低）
 function buildCnComparisonBlock(quotes, { markBy = {} } = {}) {
-  const sorted = [...quotes].sort((a, b) => num(a.premiumRate) - num(b.premiumRate));
+  // 溢价升序；溢价缺失（null，偶发取不到）排最后，避免被当成 0% 排到最前误导
+  const sorted = [...quotes].sort((a, b) => {
+    const pa = num(a.premiumRate);
+    const pb = num(b.premiumRate);
+    if (pa === null && pb === null) return 0;
+    if (pa === null) return 1;
+    if (pb === null) return -1;
+    return pa - pb;
+  });
   const headers = sorted.map((q) => q.symbol);
   const mark = (sym, cell) => {
     const m = markBy[sym];
@@ -413,7 +421,10 @@ function cnMarkBy(quotes) {
 
 function renderCn(quotes, tradeDate, futures = null) {
   const tech = quotes.filter((q) => q.symbol === "159509");
-  const ndx = quotes.filter((q) => q.premiumGroup === "NDX").filter((q) => num(q.premiumRate) !== null);
+  // 有行情价（price）就算有效标的：溢价偶发取不到时显示 "-"，不要整行丢掉
+  const ndx = quotes
+    .filter((q) => q.premiumGroup === "NDX")
+    .filter((q) => num(q.price) !== null || num(q.premiumRate) !== null);
   const markBy = cnMarkBy(quotes);
 
   const lines = [`📊 QDII 收盘日报（${tradeDate}）`];
@@ -539,7 +550,10 @@ function buildPremiumAdvice(quotes, heldSymbols, params) {
 export function renderCnIntraday(quotes, tradeDate, slot, env = process.env, futures = null) {
   const label = `${slot.slice(0, 2)}:${slot.slice(2)}`; // "0935" → "09:35"
   const tech = quotes.filter((q) => q.symbol === "159509");
-  const ndx = quotes.filter((q) => q.premiumGroup === "NDX").filter((q) => num(q.premiumRate) !== null);
+  // 有行情价（price）就算有效标的：溢价偶发取不到时显示 "-"，不要整行丢掉
+  const ndx = quotes
+    .filter((q) => q.premiumGroup === "NDX")
+    .filter((q) => num(q.price) !== null || num(q.premiumRate) !== null);
   const markBy = cnMarkBy(quotes);
 
   const strategy = loadStrategy(env);

@@ -47,6 +47,29 @@ function broadcast(event) {
   }
 }
 
+// 周期刷新 previousClose：长桥 WS 推送事件（PushQuote）不含昨收字段，
+// quote-stream 只在启动时从 /api/market 快照播种一次昨收。若启动发生在休市后/周末
+// （快照昨收可能滞后一交易日），WS 行会一直沿用过期昨收，导致告警引擎/前端算出的
+// 涨跌幅不准（如 159941 曾用周四收盘 1.61 而非周五 1.526，误报 -6%）。
+// 这里每 QUOTE_PREVCLOSE_REFRESH_SECONDS（默认 60s）拉一次 /api/market 快照，
+// 仅更新已有行的 previousClose，不覆盖实时 price/ts/live。刷新命中 300s 的
+// MARKET_CACHE 缓存，代价低（每 5 分钟才真正触发一次上游重建）。
+async function refreshPreviousClose(env) {
+  try {
+    const response = await marketHandler({ env, request: { url: "http://localhost/" } });
+    const body = await response.json();
+    for (const quote of [...(body.quotes || []), ...(body.cnQuotes || [])]) {
+      if (!quote?.symbol) continue;
+      const row = latest.get(quote.symbol);
+      if (!row) continue;
+      const prev = Number(quote.previousClose) || null;
+      row.previousClose = prev;
+    }
+  } catch (error) {
+    console.warn(`[quote-stream] previousClose 刷新失败: ${error.message}`);
+  }
+}
+
 // 用 REST 快照播种：price / previousClose / 开高低
 async function seedFromSnapshot(env) {
   try {
@@ -116,6 +139,10 @@ export function ensureStarted(env = {}) {
     await ctx.subscribe(allLbSymbols, [lb.SubType.Quote]);
     status = "live";
     console.log(`[quote-stream] 已订阅 ${allLbSymbols.length} 个标的`);
+
+    // 启动后周期性校正昨收（见 refreshPreviousClose 注释）
+    const refreshSeconds = Math.max(15, Number(env.QUOTE_PREVCLOSE_REFRESH_SECONDS) || 60);
+    setInterval(() => refreshPreviousClose(env).catch(() => {}), refreshSeconds * 1000);
   })().catch((error) => {
     status = "error";
     lastError = error.message;
