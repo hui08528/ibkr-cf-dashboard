@@ -291,21 +291,22 @@ function renderUs(rows, tradeDate, sentiment) {
   return lines.join("\n");
 }
 
-// 收盘确认：最新行情时间戳进入 ET 16:02 后；无精确时间戳时在北京 05:10 后兜底（冬令时收盘 05:00）
-function isUsMarketClosed(latest, bjMinute) {
+// 收盘确认：最新行情时间戳进入 ET 16:02 后；无精确时间戳时在 ET 16:10 后兜底（收盘 16:00，Intl 自动跟随夏令时）
+function isUsMarketClosed(latest, hm) {
   const ts = latest?.ts ? Date.parse(latest.ts) : NaN;
   if (Number.isFinite(ts)) {
     const et = tzParts(new Date(ts), US_TZ);
     return et.hour > 16 || (et.hour === 16 && et.minute >= 2);
   }
-  return bjMinute >= 510;
+  return hm >= 1610;
 }
 
 async function maybeUs(state, env) {
   const now = new Date();
-  const bj = tzParts(now, BJ_TZ);
-  const hm = bj.hour * 100 + bj.minute;
-  if (hm < 405 || hm > 630) return { sent: false, reason: "out-of-window" };
+  // 收盘日报窗口用 ET 时区判定（Intl 自动跟随冬夏令时）：收盘 16:00 后 ET 15:05-17:30 可推
+  const et = tzParts(now, US_TZ);
+  const hm = et.hour * 100 + et.minute;
+  if (hm < 1505 || hm > 1730) return { sent: false, reason: "out-of-window" };
 
   const [rows, sentiment] = await Promise.all([buildUsRows(env), buildSentiment(env)]);
   const dated = rows.filter((r) => r.tradeDate);
@@ -375,13 +376,14 @@ export function renderFuturesNight(futures, slotLabel) {
   return lines;
 }
 
-// 夜盘槽位（北京时间，冬令时口径；美股 22:30 开盘 05:00 收盘）：
+// 夜盘槽位（ET 时区判定，Intl 自动跟随冬夏令时；美股 9:30 开盘 16:00 收盘）：
 // 盘前 / 开盘 / 盘中 / 尾盘 各推一次。报价新鲜度上限 15min（周末/节假日休市自动跳过）。
+// key 保留原北京时间槽位名（2100/2235/0030/0400）以兼容 forceReport kind 与去重状态；min/max 为 ET 分钟。
 const FUTURES_NIGHT_SLOTS = {
-  "2100": { min: 2058, max: 2102, key: "futuresNight2100", title: "🌃 美股期指夜盘（盘前）", label: "21:00 盘前", quoteAgeMaxSec: 15 * 60 },
-  "2235": { min: 2233, max: 2237, key: "futuresNight2235", title: "🌃 美股期指夜盘（开盘）", label: "22:35 开盘", quoteAgeMaxSec: 15 * 60 },
-  "0030": { min: 28, max: 32, key: "futuresNight0030", title: "🌃 美股期指夜盘（盘中）", label: "次日 00:30 盘中", quoteAgeMaxSec: 15 * 60 },
-  "0400": { min: 358, max: 362, key: "futuresNight0400", title: "🌃 美股期指夜盘（尾盘）", label: "次日 04:00 尾盘", quoteAgeMaxSec: 15 * 60 },
+  "2100": { min: 798, max: 802, key: "futuresNight2100", title: "🌃 美股期指夜盘（盘前）", label: "盘前", quoteAgeMaxSec: 15 * 60 },
+  "2235": { min: 933, max: 937, key: "futuresNight2235", title: "🌃 美股期指夜盘（开盘）", label: "开盘", quoteAgeMaxSec: 15 * 60 },
+  "0030": { min: 1228, max: 1232, key: "futuresNight0030", title: "🌃 美股期指夜盘（盘中）", label: "盘中", quoteAgeMaxSec: 15 * 60 },
+  "0400": { min: 1498, max: 1502, key: "futuresNight0400", title: "🌃 美股期指夜盘（尾盘）", label: "尾盘", quoteAgeMaxSec: 15 * 60 },
 };
 
 // 报价时间戳（YYYY-MM-DD HH:MM:SS，新浪 hf_ 行情，北京时间）距现在的秒数；解析失败返回 Infinity（视为陈旧）
@@ -402,12 +404,13 @@ async function maybeFuturesNight(state, env, slot) {
   if (!conf) return { sent: false, reason: `unknown-slot:${slot}` };
 
   const now = new Date();
-  const bj = tzParts(now, BJ_TZ);
-  const hm = bj.hour * 100 + bj.minute;
+  // 窗口用 ET 时区判定（Intl 自动跟随冬夏令时，推送时刻随季节平移但总落在同一美股阶段）
+  const et = tzParts(now, US_TZ);
+  const hm = et.hour * 100 + et.minute;
   if (hm < conf.min || hm > conf.max) return { sent: false, reason: "out-of-window" };
 
-  // 去重：按"夜盘所属的美股交易日"（跨零点，故用北京时间自然日即可；周末休市 quoteAge 会挡住）
-  const dayKey = `${bj.year}-${String(bj.month).padStart(2, "0")}-${String(bj.day).padStart(2, "0")}`;
+  // 去重：按美股交易日（ET 自然日，槽位均落在同一 ET 日内；周末休市 quoteAge 会挡住）
+  const dayKey = tzDate(now, US_TZ);
   if (state[conf.key] === dayKey) return { sent: false, reason: "already-sent" };
 
   const futures = await fetchFutures(env);
