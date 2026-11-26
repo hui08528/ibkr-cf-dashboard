@@ -50,9 +50,24 @@ function loadState(env) {
       cnIntraday1030: parsed.cnIntraday1030 || "",
       cnIntraday1305: parsed.cnIntraday1305 || "",
       cnIntraday1430: parsed.cnIntraday1430 || "",
+      futuresNight2100: parsed.futuresNight2100 || "",
+      futuresNight2235: parsed.futuresNight2235 || "",
+      futuresNight0030: parsed.futuresNight0030 || "",
+      futuresNight0400: parsed.futuresNight0400 || "",
     };
   } catch {
-    return { usDate: "", cnDate: "", cnIntraday0935: "", cnIntraday1030: "", cnIntraday1305: "", cnIntraday1430: "" };
+    return {
+      usDate: "",
+      cnDate: "",
+      cnIntraday0935: "",
+      cnIntraday1030: "",
+      cnIntraday1305: "",
+      cnIntraday1430: "",
+      futuresNight2100: "",
+      futuresNight2235: "",
+      futuresNight0030: "",
+      futuresNight0400: "",
+    };
   }
 }
 
@@ -326,26 +341,89 @@ function pctText(v) {
   return `${v.toFixed(2)}%`;
 }
 
-// 美股期指夜盘指引（NQ/ES）：CME 近 24h 交易，A 股盘中即可看到当晚美股先行方向
+// 美股期指单行（NQ/ES）：CME 近 24h 交易，A 股盘中即可看到当晚美股先行方向
+function futuresLine(f, label) {
+  if (!f || !Number.isFinite(Number(f.price))) return "";
+  const pct = Number(f.changePct);
+  const sign = pct > 0 ? "🔴" : pct < 0 ? "🟢" : "⚪"; // 美股红涨绿跌
+  return `${label} ${Number(f.price).toLocaleString("en-US", { maximumFractionDigits: 2 })}（${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%）${f.quoteTime ? ` ${sign}` : ""}`;
+}
+
 function renderFutures(futures) {
   if (!futures) return [];
   const lines = [];
-  const nq = futures.NQ;
-  const es = futures.ES;
-  const one = (f, label) => {
-    if (!f || !Number.isFinite(Number(f.price))) return "";
-    const pct = Number(f.changePct);
-    const sign = pct > 0 ? "🔴" : pct < 0 ? "🟢" : "⚪"; // 美股红涨绿跌
-    return `${label} ${Number(f.price).toLocaleString("en-US", { maximumFractionDigits: 2 })}（${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%）${f.quoteTime ? ` ${sign}` : ""}`;
-  };
-  const nqText = one(nq, "纳指期货NQ");
-  const esText = one(es, "标普期货ES");
+  const nqText = futuresLine(futures.NQ, "纳指期货NQ");
+  const esText = futuresLine(futures.ES, "标普期货ES");
   if (!nqText && !esText) return [];
   lines.push("美股期指（先行指引）");
   if (nqText) lines.push(nqText);
   if (esText) lines.push(esText);
-  if (nq?.quoteTime) lines.push(`期货时间 ${nq.quoteTime}（北京时间），红涨绿跌`);
+  if (futures.NQ?.quoteTime) lines.push(`期货时间 ${futures.NQ.quoteTime}（北京时间），红涨绿跌`);
   return lines;
+}
+
+// 美股期指夜盘独立推送：只用期指段，标题区分盘前/开盘/盘中/尾盘
+export function renderFuturesNight(futures, slotLabel) {
+  if (!futures) return [];
+  const lines = [`🌃 美股期指夜盘（${slotLabel}）`];
+  const nqText = futuresLine(futures.NQ, "纳指期货NQ");
+  const esText = futuresLine(futures.ES, "标普期货ES");
+  if (!nqText && !esText) return lines; // 标题仍给出，数据缺失可见
+  if (nqText) lines.push(nqText);
+  if (esText) lines.push(esText);
+  if (futures.NQ?.quoteTime) lines.push(`期货时间 ${futures.NQ.quoteTime}（北京时间），红涨绿跌`);
+  return lines;
+}
+
+// 夜盘槽位（北京时间，冬令时口径；美股 22:30 开盘 05:00 收盘）：
+// 盘前 / 开盘 / 盘中 / 尾盘 各推一次。报价新鲜度上限 15min（周末/节假日休市自动跳过）。
+const FUTURES_NIGHT_SLOTS = {
+  "2100": { min: 2058, max: 2102, key: "futuresNight2100", title: "🌃 美股期指夜盘（盘前）", label: "21:00 盘前", quoteAgeMaxSec: 15 * 60 },
+  "2235": { min: 2233, max: 2237, key: "futuresNight2235", title: "🌃 美股期指夜盘（开盘）", label: "22:35 开盘", quoteAgeMaxSec: 15 * 60 },
+  "0030": { min: 28, max: 32, key: "futuresNight0030", title: "🌃 美股期指夜盘（盘中）", label: "次日 00:30 盘中", quoteAgeMaxSec: 15 * 60 },
+  "0400": { min: 358, max: 362, key: "futuresNight0400", title: "🌃 美股期指夜盘（尾盘）", label: "次日 04:00 尾盘", quoteAgeMaxSec: 15 * 60 },
+};
+
+// 报价时间戳（YYYY-MM-DD HH:MM:SS，新浪 hf_ 行情，北京时间）距现在的秒数；解析失败返回 Infinity（视为陈旧）
+export function quoteAgeSec(quoteTime, now = new Date()) {
+  if (!quoteTime) return Infinity;
+  const m = String(quoteTime).match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/);
+  if (!m) return Infinity;
+  const ts = new Date(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}+08:00`).getTime();
+  if (!Number.isFinite(ts)) return Infinity;
+  return (now.getTime() - ts) / 1000;
+}
+
+async function maybeFuturesNight(state, env, slot) {
+  if (String(env.FUTURES_NIGHT_ENABLED ?? "true").toLowerCase() === "false") {
+    return { sent: false, reason: "FUTURES_NIGHT_ENABLED=false" };
+  }
+  const conf = FUTURES_NIGHT_SLOTS[slot];
+  if (!conf) return { sent: false, reason: `unknown-slot:${slot}` };
+
+  const now = new Date();
+  const bj = tzParts(now, BJ_TZ);
+  const hm = bj.hour * 100 + bj.minute;
+  if (hm < conf.min || hm > conf.max) return { sent: false, reason: "out-of-window" };
+
+  // 去重：按"夜盘所属的美股交易日"（跨零点，故用北京时间自然日即可；周末休市 quoteAge 会挡住）
+  const dayKey = `${bj.year}-${String(bj.month).padStart(2, "0")}-${String(bj.day).padStart(2, "0")}`;
+  if (state[conf.key] === dayKey) return { sent: false, reason: "already-sent" };
+
+  const futures = await fetchFutures(env);
+  const nq = futures?.NQ;
+  // 报价新鲜度校验：超过 15min 视为陈旧（周末/节假日期指休市时自动跳过）
+  const age = quoteAgeSec(nq?.quoteTime, now);
+  if (!Number.isFinite(age) || age > conf.quoteAgeMaxSec) {
+    return { sent: false, reason: `stale-quote:${age === Infinity ? "no-time" : Math.round(age) + "s"}` };
+  }
+
+  const sent = await sendToDingtalk(renderFuturesNight(futures, conf.label).join("\n"), conf.title, env, "text");
+  if (sent.ok) {
+    state[conf.key] = dayKey;
+    saveState(state, env);
+  }
+  return { sent: sent.ok, dayKey, slot, label: conf.label, errors: sent.errors };
 }
 
 // 单只标的（如纳指科技独苗 159509）→ 竖排：每行一个指标，单列展示
@@ -643,10 +721,14 @@ export async function maybeDailyReports(env = process.env) {
     maybeCn(state, env).catch((error) => ({ sent: false, reason: error.message })),
     ...Object.keys(CN_INTRADAY_SLOTS).map((slot) => maybeCnIntraday(state, env, slot).catch((error) => ({ sent: false, reason: error.message }))),
   ]);
-  return { enabled: true, us, cn, cnIntraday0935, cnIntraday1030, cnIntraday1305, cnIntraday1430 };
+  const futuresNightResults = {};
+  for (const slot of Object.keys(FUTURES_NIGHT_SLOTS)) {
+    futuresNightResults[slot] = await maybeFuturesNight(state, env, slot).catch((error) => ({ sent: false, reason: error.message }));
+  }
+  return { enabled: true, us, cn, cnIntraday0935, cnIntraday1030, cnIntraday1305, cnIntraday1430, futuresNightResults };
 }
 
-// 手动/测试：忽略窗口与去重，立即生成并推送；kind: "us" | "cn" | "cn-0935" | "cn-1030" | "cn-1305" | "cn-1430"
+// 手动/测试：忽略窗口与去重，立即生成并推送；kind: "us" | "cn" | "cn-0935" | "cn-1030" | "cn-1305" | "cn-1430" | "futures-night-2100" | ...
 export async function forceReport(kind, env = process.env) {
   if (kind === "us") {
     const [rows, sentiment] = await Promise.all([buildUsRows(env), buildSentiment(env)]);
@@ -654,6 +736,13 @@ export async function forceReport(kind, env = process.env) {
     const content = renderUs(rows, tradeDate, sentiment);
     const sent = await sendToDingtalk(content, "📊 美股收盘日报", env, "text");
     return { kind, tradeDate, sent, preview: content };
+  }
+  const futuresNightSlot = kind.startsWith("futures-night-") && FUTURES_NIGHT_SLOTS[kind.slice("futures-night-".length)] ? kind.slice("futures-night-".length) : null;
+  if (futuresNightSlot) {
+    const futures = await fetchFutures(env);
+    const content = renderFuturesNight(futures, FUTURES_NIGHT_SLOTS[futuresNightSlot].label).join("\n");
+    const sent = await sendToDingtalk(content, FUTURES_NIGHT_SLOTS[futuresNightSlot].title, env, "text");
+    return { kind, slot: futuresNightSlot, sent, preview: content };
   }
   const slot = kind.startsWith("cn-") && CN_INTRADAY_SLOTS[kind.slice(3)] ? kind.slice(3) : null;
   const [quotes, futures] = await Promise.all([fetchCnQuotes(env), fetchFutures(env)]);
