@@ -177,7 +177,7 @@ function startReportScheduler(env) {
       if (result.cn?.sent) console.log(`[reports] QDII 收盘日报已推送 ${result.cn.tradeDate}`);
       for (const slot of ["0935", "1030", "1305", "1430"]) {
         const item = result[`cnIntraday${slot}`];
-        if (item?.sent) console.log(`[reports] QDII 盘中日报 ${slot.slice(0, 2)}:${slot.slice(2)} 已推送 ${item.tradeDate}`);
+        if (item?.sent) console.log(`[reports] QDII 盘中日报 ${item.label || `${slot.slice(0, 2)}:${slot.slice(2)}`} 已推送 ${item.tradeDate}`);
       }
     } catch (error) {
       console.error(`[reports] 日报周期异常: ${error.message}`);

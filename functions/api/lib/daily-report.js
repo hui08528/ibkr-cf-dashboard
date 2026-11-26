@@ -546,9 +546,10 @@ function buildPremiumAdvice(quotes, heldSymbols, params) {
   ];
 }
 
-// QDII 盘中日报（09:35 / 10:30 / 13:05 / 14:30 槽位）：同收盘日报的对比块 + 操作建议段
+// QDII 盘中日报（09:35 / 10:35 / 13:05 / 14:30 槽位）：同收盘日报的对比块 + 操作建议段
 export function renderCnIntraday(quotes, tradeDate, slot, env = process.env, futures = null) {
-  const label = `${slot.slice(0, 2)}:${slot.slice(2)}`; // "0935" → "09:35"
+  const conf = CN_INTRADAY_SLOTS[slot];
+  const label = (conf && conf.label) || `${slot.slice(0, 2)}:${slot.slice(2)}`; // 优先取槽位配置的展示标签
   const tech = quotes.filter((q) => q.symbol === "159509");
   // 有行情价（price）就算有效标的：溢价偶发取不到时显示 "-"，不要整行丢掉
   const ndx = quotes
@@ -599,10 +600,10 @@ async function maybeCn(state, env) {
 // —— QDII 盘中日报 ——
 // 13:00 / 13:30 各推一次，窗口留几十秒冗余防调度抖动；按 tradeDate 去重（休市日天然跳过）。
 const CN_INTRADAY_SLOTS = {
-  "0935": { min: 933, max: 940, key: "cnIntraday0935", title: "📊 QDII盘中日报（09:35）" },
-  "1030": { min: 1028, max: 1035, key: "cnIntraday1030", title: "📊 QDII盘中日报（10:30）" },
-  "1305": { min: 1303, max: 1310, key: "cnIntraday1305", title: "📊 QDII盘中日报（13:05）" },
-  "1430": { min: 1428, max: 1435, key: "cnIntraday1430", title: "📊 QDII盘中日报（14:30）" },
+  "0935": { min: 933, max: 940, key: "cnIntraday0935", title: "📊 QDII盘中日报（09:35）", label: "09:35" },
+  "1030": { min: 1033, max: 1040, key: "cnIntraday1030", title: "📊 QDII盘中日报（10:35）", label: "10:35" },
+  "1305": { min: 1303, max: 1310, key: "cnIntraday1305", title: "📊 QDII盘中日报（13:05）", label: "13:05" },
+  "1430": { min: 1428, max: 1435, key: "cnIntraday1430", title: "📊 QDII盘中日报（14:30）", label: "14:30" },
 };
 
 async function maybeCnIntraday(state, env, slot) {
@@ -627,7 +628,7 @@ async function maybeCnIntraday(state, env, slot) {
     state[conf.key] = tradeDate;
     saveState(state, env);
   }
-  return { sent: sent.ok, tradeDate, slot, errors: sent.errors };
+  return { sent: sent.ok, tradeDate, slot, label: conf.label, errors: sent.errors };
 }
 
 // —— 调度入口 / 手动触发 ——
