@@ -48,7 +48,9 @@ function loadState(env) {
       cnIntraday1330: parsed.cnIntraday1330 || "",
       cnIntraday0935: parsed.cnIntraday0935 || "",
       cnIntraday1030: parsed.cnIntraday1030 || "",
+      cnIntraday1130: parsed.cnIntraday1130 || "",
       cnIntraday1305: parsed.cnIntraday1305 || "",
+      cnIntraday1400: parsed.cnIntraday1400 || "",
       cnIntraday1430: parsed.cnIntraday1430 || "",
       futuresNight2100: parsed.futuresNight2100 || "",
       futuresNight2235: parsed.futuresNight2235 || "",
@@ -61,7 +63,9 @@ function loadState(env) {
       cnDate: "",
       cnIntraday0935: "",
       cnIntraday1030: "",
+      cnIntraday1130: "",
       cnIntraday1305: "",
+      cnIntraday1400: "",
       cnIntraday1430: "",
       futuresNight2100: "",
       futuresNight2235: "",
@@ -627,7 +631,7 @@ function buildPremiumAdvice(quotes, heldSymbols, params) {
   ];
 }
 
-// QDII 盘中日报（09:35 / 10:35 / 13:05 / 14:30 槽位）：同收盘日报的对比块 + 操作建议段
+// QDII 盘中日报（09:35 / 10:40 / 13:05 / 14:30 槽位）：同收盘日报的对比块 + 操作建议段
 export function renderCnIntraday(quotes, tradeDate, slot, env = process.env, futures = null) {
   const conf = CN_INTRADAY_SLOTS[slot];
   const label = (conf && conf.label) || `${slot.slice(0, 2)}:${slot.slice(2)}`; // 优先取槽位配置的展示标签
@@ -682,8 +686,10 @@ async function maybeCn(state, env) {
 // 13:00 / 13:30 各推一次，窗口留几十秒冗余防调度抖动；按 tradeDate 去重（休市日天然跳过）。
 const CN_INTRADAY_SLOTS = {
   "0935": { min: 933, max: 940, key: "cnIntraday0935", title: "📊 QDII盘中日报（09:35）", label: "09:35" },
-  "1030": { min: 1033, max: 1040, key: "cnIntraday1030", title: "📊 QDII盘中日报（10:35）", label: "10:35" },
-  "1305": { min: 1303, max: 1310, key: "cnIntraday1305", title: "📊 QDII盘中日报（13:05）", label: "13:05" },
+  "1030": { min: 1038, max: 1045, key: "cnIntraday1030", title: "📊 QDII盘中日报（10:40）", label: "10:40" },
+  "1130": { min: 1118, max: 1125, key: "cnIntraday1130", title: "📊 QDII盘中日报（11:20）", label: "11:20" },
+  "1305": { min: 1438, max: 1445, key: "cnIntraday1305", title: "📊 QDII盘中日报（14:40）", label: "14:40" },
+  "1400": { min: 1408, max: 1415, key: "cnIntraday1400", title: "📊 QDII盘中日报（14:10）", label: "14:10" },
   "1430": { min: 1428, max: 1435, key: "cnIntraday1430", title: "📊 QDII盘中日报（14:30）", label: "14:30" },
 };
 
@@ -703,6 +709,13 @@ async function maybeCnIntraday(state, env, slot) {
   const tradeDate = quotes.map((q) => q.tradingDay).filter(Boolean).sort().at(-1) || tzDate(now, BJ_TZ);
   if (!tradeDate || state[conf.key] === tradeDate) return { sent: false, reason: "already-sent" };
 
+  // 打点：推送前打印每只 QDII 的溢价/换手是否取到，用于排查盘中早期字段为空（源头缺数据 vs 缓存/时区）
+  console.log(
+    `[reports] QDII 盘中 ${conf.label} 数据源检查: ${quotes
+      .map((q) => `${q.symbol} 溢价=${q.premiumRate ?? "-"} 换手=${q.turnoverRate ?? "-"} 今涨=${q.changePercent ?? "-"}`)
+      .join(" | ")}`
+  );
+
   const futures = await fetchFutures(env);
   const sent = await sendToDingtalk(renderCnIntraday(quotes, tradeDate, slot, env, futures), conf.title, env, "text");
   if (sent.ok) {
@@ -719,7 +732,7 @@ export async function maybeDailyReports(env = process.env) {
     return { enabled: false };
   }
   const state = loadState(env);
-  const [us, cn, cnIntraday0935, cnIntraday1030, cnIntraday1305, cnIntraday1430] = await Promise.all([
+  const [us, cn, ...intradayResults] = await Promise.all([
     maybeUs(state, env).catch((error) => ({ sent: false, reason: error.message })),
     maybeCn(state, env).catch((error) => ({ sent: false, reason: error.message })),
     ...Object.keys(CN_INTRADAY_SLOTS).map((slot) => maybeCnIntraday(state, env, slot).catch((error) => ({ sent: false, reason: error.message }))),
@@ -728,10 +741,15 @@ export async function maybeDailyReports(env = process.env) {
   for (const slot of Object.keys(FUTURES_NIGHT_SLOTS)) {
     futuresNightResults[slot] = await maybeFuturesNight(state, env, slot).catch((error) => ({ sent: false, reason: error.message }));
   }
-  return { enabled: true, us, cn, cnIntraday0935, cnIntraday1030, cnIntraday1305, cnIntraday1430, futuresNightResults };
+  // 盘中槽位结果按 key 动态归并，新增槽位无需改返回结构
+  const intraday = {};
+  Object.keys(CN_INTRADAY_SLOTS).forEach((slot, i) => {
+    intraday[`cnIntraday${slot}`] = intradayResults[i];
+  });
+  return { enabled: true, us, cn, ...intraday, futuresNightResults };
 }
 
-// 手动/测试：忽略窗口与去重，立即生成并推送；kind: "us" | "cn" | "cn-0935" | "cn-1030" | "cn-1305" | "cn-1430" | "futures-night-2100" | ...
+// 手动/测试：忽略窗口与去重，立即生成并推送；kind: "us" | "cn" | "cn-0935" | "cn-1030" | "cn-1130" | "cn-1305" | "cn-1400" | "cn-1430" | "futures-night-2100" | ...
 export async function forceReport(kind, env = process.env) {
   if (kind === "us") {
     const [rows, sentiment] = await Promise.all([buildUsRows(env), buildSentiment(env)]);
