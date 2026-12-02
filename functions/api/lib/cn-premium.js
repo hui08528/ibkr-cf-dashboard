@@ -150,9 +150,9 @@ export async function fetchQdiiPremium(code, price) {
 
   let info = navCache.get(code);
   if (!info || info.expiresAt <= Date.now()) {
-    // 配置云函数后，生产环境只走云函数，不再从东京 VPS 直连腾讯/新浪。
+    // 云函数失败/欠费/超时 → 回退腾讯+新浪直连兜底，避免溢价/换手整块儿空。
     info = REMOTE_PREMIUM_URL
-      ? await fetchRemoteInfo(code).catch(() => null)
+      ? (await fetchRemoteInfo(code).catch(() => null)) || (await fetchDirectInfo(code).catch(() => null))
       : await fetchDirectInfo(code);
 
     if (info) {
