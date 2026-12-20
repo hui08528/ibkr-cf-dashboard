@@ -1,10 +1,11 @@
-// 场外纯债冠军每日推送（近5日冠军 + 近1月冠军）—— 与 QDII 收盘日报同机制（窗口 + 交易日去重 + 状态落盘）
+// 场外纯债每日推送（三个冠军 + 稳健榜 TOP5）—— 与 QDII 收盘日报同机制（窗口 + 交易日去重 + 状态落盘）
 //
-// 内容：纯债基金（剔混合二级）→ 剔定期/持有期 → 剔 A 类 → 按指定指标取第一名，
-// 附带近3月/今年/近1年/规模/净值等完整指标，落钉钉。
-// 两个槽位：
+// 冠军：纯债（剔混合二级）→ 剔定期/持有期 → 剔 A 类 → 按指定指标取第一名，附带完整指标。
 //   - 近5日冠军：14:50（取 chg1w，约等于近5个交易日）
+//   - 近3月冠军：15:10（取 chg3m）
 //   - 近1月冠军：15:30（取 chg1m）
+// 稳健榜 TOP5：同一过滤链 + 多区间一致性（近1月>0.5% 且 近3月>1% 且 近6月>1% 且 今年>2%），
+//   按今年收益取 TOP5，16:00 推送。
 // 去重：按净值日期（navDate）去重，周末/节假日自然跳过。
 
 import fs from "node:fs";
@@ -27,6 +28,13 @@ const CHAMPIONS = {
   "3m": { label: "近3月", field: "chg3m", min: 1508, max: 1518, key: "bondFundChamp3m", title: "💰 场外纯债·近3月冠军" },
 };
 
+// 稳健榜 TOP5：多区间一致性过滤 + 按今年收益取 TOP5
+const STABLE_TOP_N = 5;
+const STABLE_FILTER = { chg1mMin: 0.5, chg3mMin: 1, chg6mMin: 1, chgYtdMin: 2 };
+const STABLE_KEY = "bondFundStable";
+const STABLE_TITLE = "📊 场外纯债·稳健榜TOP5";
+const STABLE_SLOT = { min: 1558, max: 1608, key: STABLE_KEY }; // 16:00 推送
+
 function envValue(key, env) {
   const value = env[key];
   return value === undefined ? "" : String(value).trim();
@@ -43,9 +51,10 @@ function loadState(env) {
       bondFundChamp5d: parsed.bondFundChamp5d || "",
       bondFundChamp1m: parsed.bondFundChamp1m || "",
       bondFundChamp3m: parsed.bondFundChamp3m || "",
+      bondFundStable: parsed.bondFundStable || "",
     };
   } catch {
-    return { bondFundChamp5d: "", bondFundChamp1m: "", bondFundChamp3m: "" };
+    return { bondFundChamp5d: "", bondFundChamp1m: "", bondFundChamp3m: "", bondFundStable: "" };
   }
 }
 
@@ -152,14 +161,95 @@ async function maybeChampion(metric, env = process.env) {
   return { metric, sent: sent.ok, navDate, label: conf.label, errors: sent.errors };
 }
 
-// 三个冠军报告（供调度并行调用）：近5日 + 近1月 + 近3月
+// —— 稳健榜 TOP5 ——
+
+// 多区间一致性过滤：近1月>0.5% 且 近3月>1% 且 近6月>1% 且 今年>2%，按今年收益取 TOP N
+export function buildStableTop(rows, limit = STABLE_TOP_N) {
+  const pool = rows
+    .filter((f) => !PERIODIC_RE.test(f.name || ""))
+    .filter((f) => !A_CLASS_RE.test(f.name || ""))
+    .filter(
+      (f) =>
+        f.chg1m !== null && f.chg1m > STABLE_FILTER.chg1mMin &&
+        f.chg3m !== null && f.chg3m > STABLE_FILTER.chg3mMin &&
+        f.chg6m !== null && f.chg6m > STABLE_FILTER.chg6mMin &&
+        f.chgYtd !== null && f.chgYtd > STABLE_FILTER.chgYtdMin
+    );
+  pool.sort((a, b) => (b.chgYtd ?? -Infinity) - (a.chgYtd ?? -Infinity));
+  return pool.slice(0, limit);
+}
+
+// 渲染稳健榜推送内容
+export function renderStableTop(topList, navDate) {
+  const lines = [`📊 场外纯债 · 稳健榜TOP${topList.length}（${navDate}）`];
+  lines.push("筛选：近1月>0.5% 近3月>1% 近6月>1% 今年>2%，按今年收益");
+  if (!topList.length) {
+    lines.push("暂无数据");
+    lines.push(`推送时间：${bjLabel()}（北京时间）`);
+    return lines.join("\n");
+  }
+  topList.forEach((f, i) => {
+    lines.push(
+      `#${i + 1} ${f.code} ${f.name}`
+    );
+    lines.push(
+      `  1月 ${fmtSigned(f.chg1m)} 3月 ${fmtSigned(f.chg3m)} 6月 ${fmtSigned(f.chg6m)} 今年 ${fmtSigned(f.chgYtd)} 1年 ${fmtSigned(f.chg1y)}`
+    );
+    const scale = f.aumY === null || f.aumY === undefined ? "-" : `${f.aumY}亿`;
+    lines.push(`  净值 ${f.nav ?? "-"} 规模 ${scale} ${f.type || ""}`);
+  });
+  lines.push(`推送时间：${bjLabel()}（北京时间）`);
+  return lines.join("\n");
+}
+
+// 取数 + 过滤 + TOP N
+async function buildStableTopData(env = process.env) {
+  const { rows } = await getRankRows();
+  return buildStableTop(rows);
+}
+
+// 槽位判定 + 去重 + 推送
+async function maybeStableTop(env = process.env) {
+  if (String(env.BOND_FUND_REPORT_ENABLED ?? "true").toLowerCase() === "false") {
+    return { kind: "stable", sent: false, reason: "BOND_FUND_REPORT_ENABLED=false" };
+  }
+  const now = new Date();
+  const bj = tzParts(now, BJ_TZ);
+  const hm = bj.hour * 100 + bj.minute;
+  if (hm < STABLE_SLOT.min || hm > STABLE_SLOT.max) return { kind: "stable", sent: false, reason: "out-of-window" };
+
+  const state = loadState(env);
+  const topList = await buildStableTopData(env);
+  if (!topList.length) return { kind: "stable", sent: false, reason: "no-data" };
+  const navDate = topList[0].navDate || "";
+  if (!navDate || state[STABLE_KEY] === navDate) return { kind: "stable", sent: false, reason: "already-sent" };
+
+  const sent = await sendToDingtalk(renderStableTop(topList, navDate), STABLE_TITLE, env, "text");
+  if (sent.ok) {
+    state[STABLE_KEY] = navDate;
+    saveState(state, env);
+  }
+  return { kind: "stable", sent: sent.ok, navDate, errors: sent.errors };
+}
+
+// 手动/测试：忽略窗口与去重立即推送
+export async function forceStableTop(env = process.env) {
+  const topList = await buildStableTopData(env);
+  const navDate = topList[0]?.navDate || "";
+  const content = renderStableTop(topList, navDate);
+  const sent = await sendToDingtalk(content, STABLE_TITLE, env, "text");
+  return { kind: "bondfund-stable", navDate, count: topList.length, sent, preview: content };
+}
+
+// 全部报告（供调度并行调用）：三冠军 + 稳健榜
 export async function maybeBondFundReport(env = process.env) {
-  const [c5d, c1m, c3m] = await Promise.all([
+  const [c5d, c1m, c3m, stable] = await Promise.all([
     maybeChampion("5d", env).catch((error) => ({ metric: "5d", sent: false, reason: error.message })),
     maybeChampion("1m", env).catch((error) => ({ metric: "1m", sent: false, reason: error.message })),
     maybeChampion("3m", env).catch((error) => ({ metric: "3m", sent: false, reason: error.message })),
+    maybeStableTop(env).catch((error) => ({ kind: "stable", sent: false, reason: error.message })),
   ]);
-  return { champion5d: c5d, champion1m: c1m, champion3m: c3m };
+  return { champion5d: c5d, champion1m: c1m, champion3m: c3m, stableTop: stable };
 }
 
 // 手动/测试：忽略窗口与去重立即推送；metric: "5d" | "1m" | "3m"

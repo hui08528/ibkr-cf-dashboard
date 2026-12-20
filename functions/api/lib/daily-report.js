@@ -18,7 +18,7 @@ import { onRequestGet as marketHandler } from "../market.js";
 import { onRequestGet as fearGreedHandler } from "../fear-greed.js";
 import { loadStrategy } from "./strategy-store.js";
 import { fetchFutures } from "./cn-futures.js";
-import { maybeBondFundReport, forceBondFundReport } from "./bond-fund-report.js";
+import { maybeBondFundReport, forceBondFundReport, forceStableTop } from "./bond-fund-report.js";
 
 const US_SYMBOLS = [
   { symbol: "QQQ", name: "纳指100" },
@@ -736,7 +736,7 @@ export async function maybeDailyReports(env = process.env) {
   const [us, cn, bondFund, ...intradayResults] = await Promise.all([
     maybeUs(state, env).catch((error) => ({ sent: false, reason: error.message })),
     maybeCn(state, env).catch((error) => ({ sent: false, reason: error.message })),
-    maybeBondFundReport(env).catch((error) => ({ champion5d: { sent: false, reason: error.message }, champion1m: { sent: false, reason: error.message } })),
+    maybeBondFundReport(env).catch((error) => ({ champion5d: { sent: false, reason: error.message }, champion1m: { sent: false, reason: error.message }, champion3m: { sent: false, reason: error.message }, stableTop: { sent: false, reason: error.message } })),
     ...Object.keys(CN_INTRADAY_SLOTS).map((slot) => maybeCnIntraday(state, env, slot).catch((error) => ({ sent: false, reason: error.message }))),
   ]);
   const futuresNightResults = {};
@@ -756,6 +756,9 @@ export async function forceReport(kind, env = process.env) {
   if (kind === "bondfund" || kind === "bondfund-5d" || kind === "bondfund-1m" || kind === "bondfund-3m") {
     const metric = kind === "bondfund-5d" ? "5d" : kind === "bondfund-3m" ? "3m" : "1m";
     return forceBondFundReport(metric, env);
+  }
+  if (kind === "bondfund-stable") {
+    return forceStableTop(env);
   }
   if (kind === "us") {
     const [rows, sentiment] = await Promise.all([buildUsRows(env), buildSentiment(env)]);
