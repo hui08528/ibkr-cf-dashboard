@@ -171,6 +171,8 @@ async function getRankRows() {
   return rankInFlight;
 }
 
+export { getRankRows }; // 供 lib 模块复用缓存取数（避免重复拉全量）
+
 export async function onRequestGet({ env }) {
   try {
     const { rows, allRecords } = await getRankRows();

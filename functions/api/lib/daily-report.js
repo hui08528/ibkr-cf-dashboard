@@ -18,6 +18,7 @@ import { onRequestGet as marketHandler } from "../market.js";
 import { onRequestGet as fearGreedHandler } from "../fear-greed.js";
 import { loadStrategy } from "./strategy-store.js";
 import { fetchFutures } from "./cn-futures.js";
+import { maybeBondFundReport, forceBondFundReport } from "./bond-fund-report.js";
 
 const US_SYMBOLS = [
   { symbol: "QQQ", name: "纳指100" },
@@ -732,9 +733,10 @@ export async function maybeDailyReports(env = process.env) {
     return { enabled: false };
   }
   const state = loadState(env);
-  const [us, cn, ...intradayResults] = await Promise.all([
+  const [us, cn, bondFund, ...intradayResults] = await Promise.all([
     maybeUs(state, env).catch((error) => ({ sent: false, reason: error.message })),
     maybeCn(state, env).catch((error) => ({ sent: false, reason: error.message })),
+    maybeBondFundReport(env).catch((error) => ({ sent: false, reason: error.message })),
     ...Object.keys(CN_INTRADAY_SLOTS).map((slot) => maybeCnIntraday(state, env, slot).catch((error) => ({ sent: false, reason: error.message }))),
   ]);
   const futuresNightResults = {};
@@ -746,11 +748,14 @@ export async function maybeDailyReports(env = process.env) {
   Object.keys(CN_INTRADAY_SLOTS).forEach((slot, i) => {
     intraday[`cnIntraday${slot}`] = intradayResults[i];
   });
-  return { enabled: true, us, cn, ...intraday, futuresNightResults };
+  return { enabled: true, us, cn, bondFund, ...intraday, futuresNightResults };
 }
 
 // 手动/测试：忽略窗口与去重，立即生成并推送；kind: "us" | "cn" | "cn-0935" | "cn-1030" | "cn-1130" | "cn-1305" | "cn-1400" | "cn-1430" | "futures-night-2100" | ...
 export async function forceReport(kind, env = process.env) {
+  if (kind === "bondfund") {
+    return forceBondFundReport(env);
+  }
   if (kind === "us") {
     const [rows, sentiment] = await Promise.all([buildUsRows(env), buildSentiment(env)]);
     const tradeDate = rows.find((r) => r.tradeDate)?.tradeDate || tzDate(new Date(), US_TZ);

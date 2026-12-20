@@ -114,7 +114,7 @@ app.post("/api/alerts/:id/test", (req, res) => testAlertEndpoint(req, res, proce
 app.post("/api/reports/run", async (req, res) => {
   const raw = String(req.query.kind || "cn");
   const kinds = [
-    "us", "cn",
+    "us", "cn", "bondfund",
     "cn-0935", "cn-1030", "cn-1130", "cn-1305", "cn-1400", "cn-1430",
     "futures-night-2100", "futures-night-2235", "futures-night-0030", "futures-night-0400",
   ];
@@ -186,6 +186,7 @@ function startReportScheduler(env) {
       const result = await maybeDailyReports(env);
       if (result.us?.sent) console.log(`[reports] 美股收盘日报已推送 ${result.us.tradeDate}`);
       if (result.cn?.sent) console.log(`[reports] QDII 收盘日报已推送 ${result.cn.tradeDate}`);
+      if (result.bondFund?.sent) console.log(`[reports] 场外纯债冠军已推送 ${result.bondFund.navDate}`);
       for (const slot of ["0935", "1030", "1130", "1305", "1400", "1430"]) {
         const item = result[`cnIntraday${slot}`];
         if (item?.sent) console.log(`[reports] QDII 盘中日报 ${item.label || `${slot.slice(0, 2)}:${slot.slice(2)}`} 已推送 ${item.tradeDate}`);
