@@ -196,7 +196,8 @@ export function renderStableTop(topList, navDate) {
     lines.push(` 今年 ${fmtSigned(f.chgYtd)}`);
     lines.push(` 1年 ${fmtSigned(f.chg1y)}`);
     const scale = f.aumY === null || f.aumY === undefined ? "-" : `${f.aumY}亿`;
-    lines.push(` 净值 ${f.nav ?? "-"}｜规模 ${scale}｜${f.type || ""}`);
+    lines.push(` 净值 ${f.nav ?? "-"}`);
+    lines.push(` 规模 ${scale}｜${f.type || ""}`);
   });
   lines.push(`推送时间：${bjLabel()}（北京时间）`);
   return lines.join("\n");
