@@ -9,3 +9,15 @@ node_modules/
 deploy/.htpasswd
 .DS_Store
 data/
+
+# 临时调试产物（CDP 抓取 CSTserver/xbuding 页面）
+cdp_cst*.cjs
+parse_cst*.cjs
+parse_xbuding*.cjs
+chrome_cdp_cst*/
+chrome_cdp_profile*/
+cst_tmp.html
+xbuding_tmp.html
+cst_render.txt
+cst_hk.txt
+rak_cart_dom.html
