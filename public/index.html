@@ -34,6 +34,15 @@
       <a href="#alerts" class="nav-item" data-target="alerts">
         <span class="nav-icon">🔔</span> 告警
       </a>
+      <a href="#cb" class="nav-item" data-target="cb">
+        <span class="nav-icon">🔗</span> 可转债
+      </a>
+      <a href="#bondfund" class="nav-item" data-target="bondfund">
+        <span class="nav-icon">💰</span> 债基
+      </a>
+      <a href="#bondfundrank" class="nav-item" data-target="bondfundrank">
+        <span class="nav-icon">📋</span> 场外纯债
+      </a>
       <a href="#framework" class="nav-item" data-target="framework">
         <span class="nav-icon">🧭</span> 投资框架
       </a>
@@ -482,6 +491,103 @@
             <button class="btn btn-outline" id="rb-reset" type="button">重置修改</button>
           </div>
         </div>
+      </div>
+    </section>
+
+    <!-- Convertible Bonds Section -->
+    <section id="section-cb" class="section">
+      <div class="card">
+        <div class="card-header">
+          <h3>场内可转债全量</h3>
+          <span class="data-status" id="cb-status">等待加载...</span>
+          <div class="card-tools">
+            <input type="text" id="cb-search" class="input" placeholder="搜索代码/名称..." />
+            <button class="btn btn-outline" id="cb-refresh" type="button" title="刷新列表">🔄 刷新</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th data-cb-sort="code">代码</th>
+                <th data-cb-sort="name">名称</th>
+                <th class="num" data-cb-sort="price">现价</th>
+                <th class="num" data-cb-sort="changePct">当日涨跌</th>
+                <th class="num" data-cb-sort="chg5">近5日</th>
+                <th class="num" data-cb-sort="chg20">近20日</th>
+                <th class="num" data-cb-sort="chgYtd" title="年初至今涨幅%（腾讯口径：年内新上市债券自发行面值100起算）">今年</th>
+                <th class="num" data-cb-sort="amountWan">成交额(万)</th>
+              </tr>
+            </thead>
+            <tbody id="cb-body"></tbody>
+          </table>
+        </div>
+        <div class="card-footer" id="cb-footer"></div>
+      </div>
+    </section>
+
+    <!-- Bond Funds Section -->
+    <section id="section-bondfund" class="section">
+      <div class="card">
+        <div class="card-header">
+          <h3>债券型基金（场内）</h3>
+          <span class="data-status" id="bondfund-status">等待加载...</span>
+          <div class="card-tools">
+            <input type="text" id="bondfund-search" class="input" placeholder="搜索代码/名称..." />
+            <button class="btn btn-outline" id="bondfund-refresh" type="button" title="刷新列表">🔄 刷新</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th data-bf-sort="code">代码</th>
+                <th data-bf-sort="name">名称</th>
+                <th data-bf-sort="type">类型</th>
+                <th class="num" data-bf-sort="price">现价</th>
+                <th class="num" data-bf-sort="changePct">当日涨跌</th>
+                <th class="num" data-bf-sort="chg5">近5日</th>
+                <th class="num" data-bf-sort="chg20">近20日</th>
+                <th class="num" data-bf-sort="chgYtd">今年</th>
+                <th class="num" data-bf-sort="amountWan">成交额(万)</th>
+              </tr>
+            </thead>
+            <tbody id="bondfund-body"></tbody>
+          </table>
+        </div>
+        <div class="card-footer" id="bondfund-footer"></div>
+      </div>
+    </section>
+
+    <!-- 场外纯债排行 Section -->
+    <section id="section-bondfundrank" class="section">
+      <div class="card">
+        <div class="card-header">
+          <h3>场外纯债基金排行</h3>
+          <span class="data-status" id="bondfundrank-status">等待加载...</span>
+          <div class="card-tools">
+            <input type="text" id="bondfundrank-search" class="input" placeholder="搜索代码/名称/类型..." />
+            <button class="btn btn-outline" id="bondfundrank-refresh" type="button" title="刷新列表">🔄 刷新</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th data-bfr-sort="code">代码</th>
+                <th data-bfr-sort="name">名称</th>
+                <th data-bfr-sort="type">类型</th>
+                <th class="num" data-bfr-sort="nav">单位净值</th>
+                <th class="num" data-bfr-sort="chgYtd">今年收益</th>
+                <th class="num" data-bfr-sort="chg1y">近1年</th>
+                <th class="num" data-bfr-sort="chg6m">近6月</th>
+                <th class="num" data-bfr-sort="inceptionDate">成立日</th>
+              </tr>
+            </thead>
+            <tbody id="bondfundrank-body"></tbody>
+          </table>
+        </div>
+        <div class="card-footer" id="bondfundrank-footer"></div>
       </div>
     </section>
 

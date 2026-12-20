@@ -1796,3 +1796,9 @@ body {
 @media (max-width: 768px) {
   .rb-params { grid-template-columns: 1fr; }
 }
+
+/* —— 可转债全量表格 —— */
+.card-footer { padding: 8px 14px; font-size: 12px; color: var(--text-muted); }
+.cb-pct-up { color: var(--up); }
+.cb-pct-down { color: var(--down); }
+.cb-pct-flat { color: var(--text-muted); }

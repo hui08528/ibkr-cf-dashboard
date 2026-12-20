@@ -9,6 +9,9 @@ import { onRequestGet as fundamentalsHandler } from "./functions/api/fundamental
 import { onRequestGet as benchmarkHandler } from "./functions/api/benchmark.js";
 import { onRequestGet as fearGreedHandler } from "./functions/api/fear-greed.js";
 import { onRequestGet as rebalanceHandler } from "./functions/api/rebalance.js";
+import { onRequestGet as cbHandler } from "./functions/api/cb.js";
+import { onRequestGet as bondFundHandler } from "./functions/api/bondfund.js";
+import { onRequestGet as bondFundRankHandler } from "./functions/api/bondfund_rank.js";
 import { loadStrategy, saveStrategy } from "./functions/api/lib/strategy-store.js";
 import { ensureStarted, addSubscriber, snapshotEvent } from "./functions/api/lib/quote-stream.js";
 import { runAlertCycle } from "./functions/api/lib/alert-engine.js";
@@ -60,6 +63,9 @@ app.get("/api/fundamentals", toExpress(fundamentalsHandler));
 app.get("/api/benchmark", toExpress(benchmarkHandler));
 app.get("/api/fear-greed", toExpress(fearGreedHandler));
 app.get("/api/rebalance", toExpress(rebalanceHandler));
+app.get("/api/cb", toExpress(cbHandler));
+app.get("/api/bondfund", toExpress(bondFundHandler));
+app.get("/api/bondfund_rank", toExpress(bondFundRankHandler));
 
 // 实时行情 SSE：长桥 WS → 浏览器 EventSource
 app.get("/api/stream", async (req, res) => {

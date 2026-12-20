@@ -57,6 +57,18 @@ let popularEarningsStatus = "idle";
 let marketQuotes = [];
 let cnMarketQuotes = [];
 let marketStatus = "idle";
+let cbData = [];
+let cbStatus = "idle"; // idle | loading | ready | unavailable
+let cbSort = "amountWan"; // 当前排序列（默认按成交额）
+let cbSortDir = -1; // 1 升 | -1 降
+let bondFundData = [];
+let bondFundStatus = "idle"; // idle | loading | ready | unavailable
+let bfSort = "amountWan";
+let bfSortDir = -1;
+let bondFundRankData = [];
+let bondFundRankStatus = "idle"; // idle | loading | ready | unavailable
+let bfrSort = "chgYtd";
+let bfrSortDir = -1;
 let fearGreed = null;
 let fearGreedStatus = "idle";
 let benchmarkData = null;
@@ -114,6 +126,9 @@ const titles = {
   insights: "市场洞察",
   rebalance: "调仓模型",
   alerts: "告警监控",
+  cb: "可转债市场",
+  bondfund: "债券基金",
+  bondfundrank: "场外纯债排行",
   framework: "投资框架",
   guide: "部署指南",
 };
@@ -730,6 +745,297 @@ function renderMarketSnapshot() {
   wireValuationDetails();
 }
 
+// —— 可转债全量 ——
+async function loadCb(force = false) {
+  if (force) cbStatus = "loading";
+  cbStatus = "loading";
+  renderCb();
+  try {
+    const response = await fetch("/api/cb", { headers: { Accept: "application/json" } });
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({}));
+      throw new Error(body.message || `CB API failed with ${response.status}`);
+    }
+    const body = await response.json();
+    cbData = body.bonds || [];
+    cbStatus = "ready";
+  } catch (error) {
+    console.warn(error);
+    cbData = [];
+    cbStatus = "unavailable";
+  }
+  renderCb();
+}
+
+function fmtPct(value) {
+  if (value === null || value === undefined) return '<span class="cb-pct-flat">—</span>';
+  const up = value >= 0;
+  const cls = value === 0 ? "cb-pct-flat" : up ? "cb-pct-up" : "cb-pct-down";
+  return `<span class="${cls}">${up && value > 0 ? "+" : ""}${value.toFixed(2)}%</span>`;
+}
+
+function renderCb() {
+  const tbody = document.getElementById("cb-body");
+  const footer = document.getElementById("cb-footer");
+  const status = document.getElementById("cb-status");
+  if (!tbody) return;
+
+  if (status) {
+    const statusText = {
+      idle: "等待加载",
+      loading: "正在加载可转债...",
+      ready: `${cbData.length} 只已更新`,
+      unavailable: "可转债数据暂不可用",
+    };
+    status.textContent = statusText[cbStatus] || "";
+  }
+
+  if (cbStatus === "loading") {
+    tbody.innerHTML = `<tr><td colspan="8" class="empty-cell">正在加载可转债行情...</td></tr>`;
+    if (footer) footer.textContent = "";
+    return;
+  }
+  if (cbStatus === "unavailable") {
+    tbody.innerHTML = `<tr><td colspan="8" class="empty-cell">可转债行情暂不可用</td></tr>`;
+    if (footer) footer.textContent = "";
+    return;
+  }
+
+  const query = (document.getElementById("cb-search")?.value || "").trim().toLowerCase();
+  let rows = cbData.slice();
+  if (query) {
+    rows = rows.filter((b) => b.code.includes(query) || String(b.name || "").toLowerCase().includes(query));
+  }
+  rows.sort((a, b) => {
+    let av = a[cbSort];
+    let bv = b[cbSort];
+    if (typeof av === "string" || typeof bv === "string") {
+      av = String(av || "").toLowerCase();
+      bv = String(bv || "").toLowerCase();
+      return cbSortDir * av.localeCompare(bv, "zh");
+    }
+    av = av === null || av === undefined ? (cbSortDir === 1 ? Infinity : -Infinity) : av;
+    bv = bv === null || bv === undefined ? (cbSortDir === 1 ? Infinity : -Infinity) : bv;
+    return cbSortDir * (av - bv);
+  });
+
+  if (!rows.length) {
+    tbody.innerHTML = `<tr><td colspan="8" class="empty-cell">没有匹配的可转债</td></tr>`;
+    if (footer) footer.textContent = "";
+    return;
+  }
+
+  tbody.innerHTML = rows.map((b) => {
+    const isUp = b.changePct === null || b.changePct === undefined ? null : b.changePct >= 0;
+    const pctCls = isUp === null ? "cb-pct-flat" : b.changePct === 0 ? "cb-pct-flat" : isUp ? "cb-pct-up" : "cb-pct-down";
+    const pctLabel = isUp === null ? "—" : `${b.changePct > 0 ? "+" : ""}${b.changePct.toFixed(2)}%`;
+    return `
+      <tr>
+        <td class="symbol-cell">${escapeHtml(b.code)}</td>
+        <td>${escapeHtml(b.name || "")}</td>
+        <td class="num">${b.price === null || b.price === undefined ? "—" : b.price.toFixed(3)}</td>
+        <td class="num"><span class="${pctCls}">${pctLabel}</span></td>
+        <td class="num">${fmtPct(b.chg5)}</td>
+        <td class="num">${fmtPct(b.chg20)}</td>
+        <td class="num">${fmtPct(b.chgYtd)}</td>
+        <td class="num">${b.amountWan === null || b.amountWan === undefined ? "—" : Math.round(b.amountWan).toLocaleString()}</td>
+      </tr>
+    `;
+  }).join("");
+
+  if (footer) footer.textContent = `共 ${rows.length} 只（全量 ${cbData.length} 只）· 点击表头可按列排序`;
+}
+
+// —— 债券型基金（场内）全量 ——
+async function loadBondFund(force = false) {
+  bondFundStatus = "loading";
+  renderBondFund();
+  try {
+    const response = await fetch("/api/bondfund", { headers: { Accept: "application/json" } });
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({}));
+      throw new Error(body.message || `BondFund API failed with ${response.status}`);
+    }
+    const body = await response.json();
+    bondFundData = body.funds || [];
+    bondFundStatus = "ready";
+  } catch (error) {
+    console.warn(error);
+    bondFundData = [];
+    bondFundStatus = "unavailable";
+  }
+  renderBondFund();
+}
+
+function renderBondFund() {
+  const tbody = document.getElementById("bondfund-body");
+  const footer = document.getElementById("bondfund-footer");
+  const status = document.getElementById("bondfund-status");
+  if (!tbody) return;
+
+  if (status) {
+    const statusText = {
+      idle: "等待加载",
+      loading: "正在加载债券基金...",
+      ready: `${bondFundData.length} 只已更新`,
+      unavailable: "债券基金数据暂不可用",
+    };
+    status.textContent = statusText[bondFundStatus] || "";
+  }
+
+  if (bondFundStatus === "loading") {
+    tbody.innerHTML = `<tr><td colspan="9" class="empty-cell">正在加载债券基金行情...</td></tr>`;
+    if (footer) footer.textContent = "";
+    return;
+  }
+  if (bondFundStatus === "unavailable") {
+    tbody.innerHTML = `<tr><td colspan="9" class="empty-cell">债券基金行情暂不可用</td></tr>`;
+    if (footer) footer.textContent = "";
+    return;
+  }
+
+  const query = (document.getElementById("bondfund-search")?.value || "").trim().toLowerCase();
+  let rows = bondFundData.slice();
+  if (query) {
+    rows = rows.filter((f) => f.code.includes(query) || String(f.name || "").toLowerCase().includes(query) || String(f.type || "").toLowerCase().includes(query));
+  }
+  rows.sort((a, b) => {
+    let av = a[bfSort];
+    let bv = b[bfSort];
+    if (typeof av === "string" || typeof bv === "string") {
+      av = String(av || "").toLowerCase();
+      bv = String(bv || "").toLowerCase();
+      return bfSortDir * av.localeCompare(bv, "zh");
+    }
+    av = av === null || av === undefined ? (bfSortDir === 1 ? Infinity : -Infinity) : av;
+    bv = bv === null || bv === undefined ? (bfSortDir === 1 ? Infinity : -Infinity) : bv;
+    return bfSortDir * (av - bv);
+  });
+
+  if (!rows.length) {
+    tbody.innerHTML = `<tr><td colspan="9" class="empty-cell">没有匹配的债券基金</td></tr>`;
+    if (footer) footer.textContent = "";
+    return;
+  }
+
+  tbody.innerHTML = rows.map((f) => {
+    const isUp = f.changePct === null || f.changePct === undefined ? null : f.changePct >= 0;
+    const pctCls = isUp === null ? "cb-pct-flat" : f.changePct === 0 ? "cb-pct-flat" : isUp ? "cb-pct-up" : "cb-pct-down";
+    const pctLabel = isUp === null ? "—" : `${f.changePct > 0 ? "+" : ""}${f.changePct.toFixed(2)}%`;
+    return `
+      <tr>
+        <td class="symbol-cell">${escapeHtml(f.code)}</td>
+        <td>${escapeHtml(f.name || "")}</td>
+        <td>${escapeHtml(f.type || "")}</td>
+        <td class="num">${f.price === null || f.price === undefined ? "—" : f.price.toFixed(3)}</td>
+        <td class="num"><span class="${pctCls}">${pctLabel}</span></td>
+        <td class="num">${fmtPct(f.chg5)}</td>
+        <td class="num">${fmtPct(f.chg20)}</td>
+        <td class="num">${fmtPct(f.chgYtd)}</td>
+        <td class="num">${f.amountWan === null || f.amountWan === undefined ? "—" : Math.round(f.amountWan).toLocaleString()}</td>
+      </tr>
+    `;
+  }).join("");
+
+  if (footer) footer.textContent = `共 ${rows.length} 只（全量 ${bondFundData.length} 只）· 点击表头可按列排序`;
+}
+
+// —— 场外纯债基金排行（rankhandler 全量，剔除混合二级） ——
+async function loadBondFundRank(force = false) {
+  bondFundRankStatus = "loading";
+  renderBondFundRank();
+  try {
+    const response = await fetch("/api/bondfund_rank", { headers: { Accept: "application/json" } });
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({}));
+      throw new Error(body.message || `BondFundRank API failed with ${response.status}`);
+    }
+    const body = await response.json();
+    bondFundRankData = body.funds || [];
+    bondFundRankStatus = "ready";
+  } catch (error) {
+    console.warn(error);
+    bondFundRankData = [];
+    bondFundRankStatus = "unavailable";
+  }
+  renderBondFundRank();
+}
+
+function renderBondFundRank() {
+  const tbody = document.getElementById("bondfundrank-body");
+  const footer = document.getElementById("bondfundrank-footer");
+  const status = document.getElementById("bondfundrank-status");
+  if (!tbody) return;
+
+  if (status) {
+    const statusText = {
+      idle: "等待加载",
+      loading: "正在加载场外纯债排行...",
+      ready: `${bondFundRankData.length} 只已更新`,
+      unavailable: "场外纯债排行数据暂不可用",
+    };
+    status.textContent = statusText[bondFundRankStatus] || "";
+  }
+
+  if (bondFundRankStatus === "loading") {
+    tbody.innerHTML = `<tr><td colspan="8" class="empty-cell">正在加载场外纯债排行...</td></tr>`;
+    if (footer) footer.textContent = "";
+    return;
+  }
+  if (bondFundRankStatus === "unavailable") {
+    tbody.innerHTML = `<tr><td colspan="8" class="empty-cell">场外纯债排行数据暂不可用</td></tr>`;
+    if (footer) footer.textContent = "";
+    return;
+  }
+
+  const query = (document.getElementById("bondfundrank-search")?.value || "").trim().toLowerCase();
+  let rows = bondFundRankData.slice();
+  if (query) {
+    rows = rows.filter((f) =>
+      f.code.includes(query) ||
+      String(f.name || "").toLowerCase().includes(query) ||
+      String(f.type || "").toLowerCase().includes(query)
+    );
+  }
+  rows.sort((a, b) => {
+    let av = a[bfrSort];
+    let bv = b[bfrSort];
+    if (typeof av === "string" || typeof bv === "string") {
+      av = String(av || "").toLowerCase();
+      bv = String(bv || "").toLowerCase();
+      return bfrSortDir * av.localeCompare(bv, "zh");
+    }
+    av = av === null || av === undefined ? (bfrSortDir === 1 ? Infinity : -Infinity) : av;
+    bv = bv === null || bv === undefined ? (bfrSortDir === 1 ? Infinity : -Infinity) : bv;
+    return bfrSortDir * (av - bv);
+  });
+
+  if (!rows.length) {
+    tbody.innerHTML = `<tr><td colspan="8" class="empty-cell">没有匹配的场外纯债基金</td></tr>`;
+    if (footer) footer.textContent = "";
+    return;
+  }
+
+  tbody.innerHTML = rows.map((f) => {
+    const navLabel = f.nav === null || f.nav === undefined ? "—" : f.nav.toFixed(4);
+    const dateLabel = f.inceptionDate ? f.inceptionDate : "—";
+    return `
+      <tr>
+        <td class="symbol-cell">${escapeHtml(f.code)}</td>
+        <td>${escapeHtml(f.name || "")}</td>
+        <td>${escapeHtml(f.type || "")}</td>
+        <td class="num">${navLabel}</td>
+        <td class="num">${fmtPct(f.chgYtd)}</td>
+        <td class="num">${fmtPct(f.chg1y)}</td>
+        <td class="num">${fmtPct(f.chg6m)}</td>
+        <td class="num">${dateLabel}</td>
+      </tr>
+    `;
+  }).join("");
+
+  if (footer) footer.textContent = `共 ${rows.length} 只（全量 ${bondFundRankData.length} 只）· 点击表头可按列排序`;
+}
+
 function renderQuoteCard(quote) {
   const available = quote.available && quote.price;
   const change = number(quote.change);
@@ -1100,6 +1406,51 @@ function wireControls() {
     renderPositionsTable(currentPositionFilter(), currentPositionSearch());
   });
   document.getElementById("tx-filter")?.addEventListener("change", () => renderTxTable(currentTxFilter()));
+  document.getElementById("cb-search")?.addEventListener("input", () => {
+    if (cbStatus === "ready" || cbStatus === "unavailable") renderCb();
+  });
+  document.getElementById("cb-refresh")?.addEventListener("click", () => loadCb(true));
+  document.querySelector("#section-cb thead")?.addEventListener("click", (event) => {
+    const th = event.target.closest("[data-cb-sort]");
+    if (!th) return;
+    const key = th.dataset.cbSort;
+    if (cbSort === key) cbSortDir = -cbSortDir;
+    else {
+      cbSort = key;
+      cbSortDir = key === "code" || key === "name" ? 1 : -1;
+    }
+    renderCb();
+  });
+  document.getElementById("bondfund-search")?.addEventListener("input", () => {
+    if (bondFundStatus === "ready" || bondFundStatus === "unavailable") renderBondFund();
+  });
+  document.getElementById("bondfund-refresh")?.addEventListener("click", () => loadBondFund(true));
+  document.querySelector("#section-bondfund thead")?.addEventListener("click", (event) => {
+    const th = event.target.closest("[data-bf-sort]");
+    if (!th) return;
+    const key = th.dataset.bfSort;
+    if (bfSort === key) bfSortDir = -bfSortDir;
+    else {
+      bfSort = key;
+      bfSortDir = key === "code" || key === "name" || key === "type" ? 1 : -1;
+    }
+    renderBondFund();
+  });
+  document.getElementById("bondfundrank-search")?.addEventListener("input", () => {
+    if (bondFundRankStatus === "ready" || bondFundRankStatus === "unavailable") renderBondFundRank();
+  });
+  document.getElementById("bondfundrank-refresh")?.addEventListener("click", () => loadBondFundRank(true));
+  document.querySelector("#section-bondfundrank thead")?.addEventListener("click", (event) => {
+    const th = event.target.closest("[data-bfr-sort]");
+    if (!th) return;
+    const key = th.dataset.bfrSort;
+    if (bfrSort === key) bfrSortDir = -bfrSortDir;
+    else {
+      bfrSort = key;
+      bfrSortDir = key === "code" || key === "name" || key === "type" || key === "inceptionDate" ? 1 : -1;
+    }
+    renderBondFundRank();
+  });
   document.getElementById("earnings-refresh-btn")?.addEventListener("click", () => loadPopularEarnings(true));
   document.getElementById("earnings-add-btn")?.addEventListener("click", addEarningsCompany);
   document.getElementById("popular-earnings-body")?.addEventListener("click", (event) => {
@@ -1162,6 +1513,18 @@ function showSection(name) {
   }
   if (target === "alerts") {
     if (alertsStatus === "idle" || alertsStatus === "unavailable") loadAlerts();
+  }
+  if (target === "cb") {
+    if (cbStatus === "idle" || cbStatus === "unavailable") loadCb();
+    else renderCb();
+  }
+  if (target === "bondfund") {
+    if (bondFundStatus === "idle" || bondFundStatus === "unavailable") loadBondFund();
+    else renderBondFund();
+  }
+  if (target === "bondfundrank") {
+    if (bondFundRankStatus === "idle" || bondFundRankStatus === "unavailable") loadBondFundRank();
+    else renderBondFundRank();
   }
 }
 
