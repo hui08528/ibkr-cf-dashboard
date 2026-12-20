@@ -189,14 +189,14 @@ export function renderStableTop(topList, navDate) {
     return lines.join("\n");
   }
   topList.forEach((f, i) => {
-    lines.push(
-      `#${i + 1} ${f.code} ${f.name}`
-    );
-    lines.push(
-      `  1月 ${fmtSigned(f.chg1m)} 3月 ${fmtSigned(f.chg3m)} 6月 ${fmtSigned(f.chg6m)} 今年 ${fmtSigned(f.chgYtd)} 1年 ${fmtSigned(f.chg1y)}`
-    );
+    lines.push(`#${i + 1} ${f.code} ${f.name}`);
+    lines.push(` 1月 ${fmtSigned(f.chg1m)}`);
+    lines.push(` 3月 ${fmtSigned(f.chg3m)}`);
+    lines.push(` 6月 ${fmtSigned(f.chg6m)}`);
+    lines.push(` 今年 ${fmtSigned(f.chgYtd)}`);
+    lines.push(` 1年 ${fmtSigned(f.chg1y)}`);
     const scale = f.aumY === null || f.aumY === undefined ? "-" : `${f.aumY}亿`;
-    lines.push(`  净值 ${f.nav ?? "-"} 规模 ${scale} ${f.type || ""}`);
+    lines.push(` 净值 ${f.nav ?? "-"}｜规模 ${scale}｜${f.type || ""}`);
   });
   lines.push(`推送时间：${bjLabel()}（北京时间）`);
   return lines.join("\n");
