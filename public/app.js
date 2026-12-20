@@ -978,12 +978,12 @@ function renderBondFundRank() {
   }
 
   if (bondFundRankStatus === "loading") {
-    tbody.innerHTML = `<tr><td colspan="8" class="empty-cell">正在加载场外纯债排行...</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="13" class="empty-cell">正在加载场外纯债排行...</td></tr>`;
     if (footer) footer.textContent = "";
     return;
   }
   if (bondFundRankStatus === "unavailable") {
-    tbody.innerHTML = `<tr><td colspan="8" class="empty-cell">场外纯债排行数据暂不可用</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="13" class="empty-cell">场外纯债排行数据暂不可用</td></tr>`;
     if (footer) footer.textContent = "";
     return;
   }
@@ -1011,13 +1011,14 @@ function renderBondFundRank() {
   });
 
   if (!rows.length) {
-    tbody.innerHTML = `<tr><td colspan="8" class="empty-cell">没有匹配的场外纯债基金</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="13" class="empty-cell">没有匹配的场外纯债基金</td></tr>`;
     if (footer) footer.textContent = "";
     return;
   }
 
   tbody.innerHTML = rows.map((f) => {
     const navLabel = f.nav === null || f.nav === undefined ? "—" : f.nav.toFixed(4);
+    const aumLabel = f.aumY === null || f.aumY === undefined ? "—" : f.aumY.toFixed(1);
     const dateLabel = f.inceptionDate ? f.inceptionDate : "—";
     return `
       <tr>
@@ -1025,9 +1026,14 @@ function renderBondFundRank() {
         <td>${escapeHtml(f.name || "")}</td>
         <td>${escapeHtml(f.type || "")}</td>
         <td class="num">${navLabel}</td>
+        <td class="num">${aumLabel}</td>
+        <td class="num">${fmtPct(f.chg1m)}</td>
+        <td class="num">${fmtPct(f.chg3m)}</td>
+        <td class="num">${fmtPct(f.chg6m)}</td>
         <td class="num">${fmtPct(f.chgYtd)}</td>
         <td class="num">${fmtPct(f.chg1y)}</td>
-        <td class="num">${fmtPct(f.chg6m)}</td>
+        <td class="num">${fmtPct(f.chg2y)}</td>
+        <td class="num">${fmtPct(f.chg3y)}</td>
         <td class="num">${dateLabel}</td>
       </tr>
     `;

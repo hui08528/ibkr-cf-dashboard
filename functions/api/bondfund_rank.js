@@ -128,7 +128,16 @@ function buildRow(raw, typeByCode) {
     chgYtd: numOrNull(f[14]), // 今年来%
     chgSinceInception: numOrNull(f[15]),
     inceptionDate: f[16] || null, // 成立日
+    purchaseFee: parsePct(f[19]), // 申购费率，如 0.80% → 0.8
+    aumY: numOrNull(f[24]), // 基金规模（亿元），约 45% 基金有值
   };
+}
+
+// 解析 "0.80%" → 0.8；空/异常 → null
+function parsePct(value) {
+  if (value === null || value === undefined || value === "") return null;
+  const n = Number(String(value).replace("%", ""));
+  return Number.isFinite(n) ? n : null;
 }
 
 async function buildRows() {
