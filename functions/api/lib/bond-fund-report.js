@@ -24,6 +24,7 @@ const A_CLASS_RE = /(A|A发起|A后端)$/;
 const CHAMPIONS = {
   "5d": { label: "近5日", field: "chg1w", min: 1448, max: 1458, key: "bondFundChamp5d", title: "💰 场外纯债·近5日冠军" },
   "1m": { label: "近1月", field: "chg1m", min: 1528, max: 1538, key: "bondFundChamp1m", title: "💰 场外纯债·近1月冠军" },
+  "3m": { label: "近3月", field: "chg3m", min: 1508, max: 1518, key: "bondFundChamp3m", title: "💰 场外纯债·近3月冠军" },
 };
 
 function envValue(key, env) {
@@ -41,9 +42,10 @@ function loadState(env) {
     return {
       bondFundChamp5d: parsed.bondFundChamp5d || "",
       bondFundChamp1m: parsed.bondFundChamp1m || "",
+      bondFundChamp3m: parsed.bondFundChamp3m || "",
     };
   } catch {
-    return { bondFundChamp5d: "", bondFundChamp1m: "" };
+    return { bondFundChamp5d: "", bondFundChamp1m: "", bondFundChamp3m: "" };
   }
 }
 
@@ -101,9 +103,9 @@ export function renderBondFundReport(top, navDate, metricLabel, metricField) {
   lines.push(`${top.name}（${top.code}）`);
   lines.push(`类型 ${top.type || "-"}`);
   lines.push(`${metricLabel} ${fmtSigned(top[metricField])}`);
-  // 冠军指标为近5日时补列近1月；冠军指标为近1月时不再重复列
+  // 冠军指标为近5日时补列近1月；冠军指标为近1月时不再重复列；近3月时补列近1月
   if (metricField !== "chg1m") lines.push(`近1月 ${fmtSigned(top.chg1m)}`);
-  lines.push(`近3月 ${fmtSigned(top.chg3m)}`);
+  if (metricField !== "chg3m") lines.push(`近3月 ${fmtSigned(top.chg3m)}`);
   lines.push(`今年 ${fmtSigned(top.chgYtd)}`);
   lines.push(`近1年 ${fmtSigned(top.chg1y)}`);
   lines.push(`近2年 ${fmtSigned(top.chg2y)}`);
@@ -150,16 +152,17 @@ async function maybeChampion(metric, env = process.env) {
   return { metric, sent: sent.ok, navDate, label: conf.label, errors: sent.errors };
 }
 
-// 两个冠军报告（供调度并行调用）：近5日 + 近1月
+// 三个冠军报告（供调度并行调用）：近5日 + 近1月 + 近3月
 export async function maybeBondFundReport(env = process.env) {
-  const [c5d, c1m] = await Promise.all([
+  const [c5d, c1m, c3m] = await Promise.all([
     maybeChampion("5d", env).catch((error) => ({ metric: "5d", sent: false, reason: error.message })),
     maybeChampion("1m", env).catch((error) => ({ metric: "1m", sent: false, reason: error.message })),
+    maybeChampion("3m", env).catch((error) => ({ metric: "3m", sent: false, reason: error.message })),
   ]);
-  return { champion5d: c5d, champion1m: c1m };
+  return { champion5d: c5d, champion1m: c1m, champion3m: c3m };
 }
 
-// 手动/测试：忽略窗口与去重立即推送；metric: "5d" | "1m"
+// 手动/测试：忽略窗口与去重立即推送；metric: "5d" | "1m" | "3m"
 export async function forceBondFundReport(metric = "1m", env = process.env) {
   const conf = CHAMPIONS[metric] || CHAMPIONS["1m"];
   const top = await buildBondFundTop(conf.field, env);

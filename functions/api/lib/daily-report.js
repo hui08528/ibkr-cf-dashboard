@@ -753,8 +753,8 @@ export async function maybeDailyReports(env = process.env) {
 
 // 手动/测试：忽略窗口与去重，立即生成并推送；kind: "us" | "cn" | "cn-0935" | "cn-1030" | "cn-1130" | "cn-1305" | "cn-1400" | "cn-1430" | "futures-night-2100" | ...
 export async function forceReport(kind, env = process.env) {
-  if (kind === "bondfund" || kind === "bondfund-5d" || kind === "bondfund-1m") {
-    const metric = kind === "bondfund-5d" ? "5d" : "1m";
+  if (kind === "bondfund" || kind === "bondfund-5d" || kind === "bondfund-1m" || kind === "bondfund-3m") {
+    const metric = kind === "bondfund-5d" ? "5d" : kind === "bondfund-3m" ? "3m" : "1m";
     return forceBondFundReport(metric, env);
   }
   if (kind === "us") {
