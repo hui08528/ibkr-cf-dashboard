@@ -8,10 +8,9 @@
 //   按今年收益取 TOP5，16:00 推送。
 // 去重：按净值日期（navDate）去重，周末/节假日自然跳过。
 
-import fs from "node:fs";
-import path from "node:path";
 import { sendToDingtalk } from "./dingtalk.js";
 import { getRankRows } from "../bondfund_rank.js";
+import { loadState, saveState } from "./report-state.js";
 
 const BJ_TZ = "Asia/Shanghai";
 
@@ -35,41 +34,6 @@ const STABLE_KEY = "bondFundStable";
 const STABLE_TITLE = "📊 场外纯债·稳健榜TOP5";
 const STABLE_SLOT = { min: 1558, max: 1608, key: STABLE_KEY }; // 16:00 推送
 
-function envValue(key, env) {
-  const value = env[key];
-  return value === undefined ? "" : String(value).trim();
-}
-
-function stateFile(env) {
-  return envValue("REPORT_STATE_FILE", env) || "/data/report-state.json";
-}
-
-function loadState(env) {
-  try {
-    const parsed = JSON.parse(fs.readFileSync(stateFile(env), "utf8"));
-    return {
-      bondFundChamp5d: parsed.bondFundChamp5d || "",
-      bondFundChamp1m: parsed.bondFundChamp1m || "",
-      bondFundChamp3m: parsed.bondFundChamp3m || "",
-      bondFundStable: parsed.bondFundStable || "",
-    };
-  } catch {
-    return { bondFundChamp5d: "", bondFundChamp1m: "", bondFundChamp3m: "", bondFundStable: "" };
-  }
-}
-
-function saveState(state, env) {
-  try {
-    const file = stateFile(env);
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    const tmp = `${file}.tmp-${process.pid}`;
-    const next = { ...state, updatedAt: new Date().toISOString() };
-    fs.writeFileSync(tmp, JSON.stringify(next, null, 2), { mode: 0o600 });
-    fs.renameSync(tmp, file);
-  } catch (error) {
-    console.warn(`[bond-fund-report] 状态落盘失败: ${error.message}`);
-  }
-}
 
 function tzParts(date, timeZone) {
   const parts = {};

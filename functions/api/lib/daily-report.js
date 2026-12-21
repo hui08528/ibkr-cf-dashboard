@@ -9,9 +9,8 @@
 // 去重状态存 /data/report-state.json（{usDate, cnDate}），容器重启不重复推；
 // 用"数据已更新到新交易日"而非日历判断，周末/节假日/夏令时自动适配。
 
-import fs from "node:fs";
-import path from "node:path";
 import { getLatest } from "./quote-stream.js";
+import { loadState, saveState } from "./report-state.js";
 import { fetchDailyCandlesticks, fetchQuote } from "./longbridge.js";
 import { sendToDingtalk } from "./dingtalk.js";
 import { onRequestGet as marketHandler } from "../market.js";
@@ -30,64 +29,6 @@ const US_SYMBOLS = [
 const BJ_TZ = "Asia/Shanghai";
 const US_TZ = "America/New_York";
 
-function envValue(key, env) {
-  const value = env[key];
-  return value === undefined ? "" : String(value).trim();
-}
-
-function stateFile(env) {
-  return envValue("REPORT_STATE_FILE", env) || "/data/report-state.json";
-}
-
-function loadState(env) {
-  try {
-    const parsed = JSON.parse(fs.readFileSync(stateFile(env), "utf8"));
-    return {
-      usDate: parsed.usDate || "",
-      cnDate: parsed.cnDate || "",
-      cnIntraday1300: parsed.cnIntraday1300 || "",
-      cnIntraday1330: parsed.cnIntraday1330 || "",
-      cnIntraday0935: parsed.cnIntraday0935 || "",
-      cnIntraday1030: parsed.cnIntraday1030 || "",
-      cnIntraday1130: parsed.cnIntraday1130 || "",
-      cnIntraday1305: parsed.cnIntraday1305 || "",
-      cnIntraday1400: parsed.cnIntraday1400 || "",
-      cnIntraday1430: parsed.cnIntraday1430 || "",
-      futuresNight2100: parsed.futuresNight2100 || "",
-      futuresNight2235: parsed.futuresNight2235 || "",
-      futuresNight0030: parsed.futuresNight0030 || "",
-      futuresNight0400: parsed.futuresNight0400 || "",
-    };
-  } catch {
-    return {
-      usDate: "",
-      cnDate: "",
-      cnIntraday0935: "",
-      cnIntraday1030: "",
-      cnIntraday1130: "",
-      cnIntraday1305: "",
-      cnIntraday1400: "",
-      cnIntraday1430: "",
-      futuresNight2100: "",
-      futuresNight2235: "",
-      futuresNight0030: "",
-      futuresNight0400: "",
-    };
-  }
-}
-
-function saveState(state, env) {
-  try {
-    const file = stateFile(env);
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    const tmp = `${file}.tmp-${process.pid}`;
-    const next = { ...state, updatedAt: new Date().toISOString() };
-    fs.writeFileSync(tmp, JSON.stringify(next, null, 2), { mode: 0o600 });
-    fs.renameSync(tmp, file);
-  } catch (error) {
-    console.warn(`[daily-report] 状态落盘失败: ${error.message}`);
-  }
-}
 
 function tzDate(date, timeZone) {
   return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
