@@ -12,10 +12,12 @@ import { onRequestGet as rebalanceHandler } from "./functions/api/rebalance.js";
 import { onRequestGet as cbHandler } from "./functions/api/cb.js";
 import { onRequestGet as bondFundHandler } from "./functions/api/bondfund.js";
 import { onRequestGet as bondFundRankHandler } from "./functions/api/bondfund_rank.js";
+import { onRequestGet as nasdaqRadarHandler } from "./functions/api/nasdaq_radar.js";
 import { loadStrategy, saveStrategy } from "./functions/api/lib/strategy-store.js";
 import { ensureStarted, addSubscriber, snapshotEvent } from "./functions/api/lib/quote-stream.js";
 import { runAlertCycle } from "./functions/api/lib/alert-engine.js";
 import { maybeDailyReports, forceReport } from "./functions/api/lib/daily-report.js";
+import { startNasdaqRadarScheduler } from "./functions/api/lib/nasdaq-radar.js";
 import {
   listAlerts,
   createAlert,
@@ -66,6 +68,7 @@ app.get("/api/rebalance", toExpress(rebalanceHandler));
 app.get("/api/cb", toExpress(cbHandler));
 app.get("/api/bondfund", toExpress(bondFundHandler));
 app.get("/api/bondfund_rank", toExpress(bondFundRankHandler));
+app.get("/api/nasdaq_radar", toExpress(nasdaqRadarHandler));
 
 // 实时行情 SSE：长桥 WS → 浏览器 EventSource
 app.get("/api/stream", async (req, res) => {
@@ -209,3 +212,4 @@ function startReportScheduler(env) {
 
 startAlertScheduler(process.env);
 startReportScheduler(process.env);
+startNasdaqRadarScheduler(process.env);

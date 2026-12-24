@@ -433,7 +433,20 @@ export async function fetchQuote(code, meta = {}) {
   }
 }
 
-// 日K序列（benchmark 用）：返回 [{ date, close }]，失败返回 null 让上层回退 Alpha Vantage
+// 日K序列（benchmark / 技术指标用）：返回 [{ date, open, high, low, close }]，
+// 失败返回 null 让上层回退 Alpha Vantage。
+// A 股日K时间戳为北京时间 00:00，美股为美东交易时段；不能统一用 UTC 截日期，
+// 否则 A 股 K 线日期会整体早一天（2026-12 核对长桥原始时间戳确认）。
+function candleDate(timestamp, symbol) {
+  const timeZone = /\.(SZ|SH)$/i.test(symbol) ? "Asia/Shanghai" : "America/New_York";
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date(timestamp));
+}
+
 export async function fetchDailyCandlesticks(code, count = 750) {
   const ctx = await getCtx();
   if (!ctx) return null;
@@ -449,7 +462,10 @@ export async function fetchDailyCandlesticks(code, count = 750) {
     if (!bars || !bars.length) return null;
     return bars
       .map((bar) => ({
-        date: new Date(bar.timestamp).toISOString().slice(0, 10),
+        date: candleDate(bar.timestamp, symbol),
+        open: num(bar.open),
+        high: num(bar.high),
+        low: num(bar.low),
         close: num(bar.close),
       }))
       .filter((point) => point.date && point.close > 0)
