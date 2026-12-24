@@ -1,11 +1,12 @@
 // 纳指 ETF 买点 / 风险雷达（小版本：159941.SZ + QQQ.US）
 //
 // 数据：长桥日K（含盘中当日动态K），一次取 320 根，本地计算指标，无额外额度。
-// 四类状态：
+// 四类仓位状态：
 //   pullback  回调观察：近5日<0，近1月>0，近3月>0
 //   trial     企稳试仓：MACD 绿柱缩短/金叉，且收盘收复 MA20
 //   confirm   趋势确认：站上 MA60/MA200，或收盘突破近20日平台
 //   risk      高位减仓：近15日过热后 KDJ/RSI 多组死叉，MACD 红柱走弱
+// 另有独立均线风控（仅 159941）：首次跌破 MA20 / MA60。
 //
 // 注意：这些是机动仓位管理提醒，不是清仓/买卖指令。状态持久化后只在
 // 「无信号 -> 有信号」或风险升级时推送；同一状态持续期间不重复打扰。
@@ -31,14 +32,18 @@ const STATE_LABELS = {
   confirm: "趋势确认",
   risk: "高位减仓",
   risk_upgrade: "风险加大",
+  break_ma20: "跌破MA20",
+  break_ma60: "跌破MA60",
 };
 
 const STATE_ADVICE = {
   pullback: "中期趋势仍在，短线回调；先观察，不急于接飞刀。",
   trial: "短线修复，可考虑用机动仓分批试仓，主仓保留。",
-  confirm: "趋势进一步确认，可按计划提高仓位；注意不要追高溢价。",
+  confirm: "中期趋势转强，可按原计划分批提高仓位；若溢价偏高或短线过热，不追高，等回踩或溢价收敛。",
   risk: "高位动量共振转弱，可考虑降低机动仓，主仓以 MA20/MA60 为纪律。",
   risk_upgrade: "MACD 死叉或跌破 MA20，短线风险升级；优先控制机动仓。",
+  break_ma20: "首次跌破 MA20，短线第一风控线失守；若收盘不能收回，注意降低机动仓，主仓继续看 MA60。",
+  break_ma60: "首次跌破 MA60，中期趋势转弱；重点控制机动仓，并检查 MA200 与溢价是否同时收敛。",
 };
 
 function num(value) {
@@ -196,6 +201,7 @@ export function calculateIndicators(bars) {
   const aboveMa20 = close > ma.ma20;
   const reclaimedMa20 = aboveMa20 && closes[index - 1] <= movingAverage(closes, 20, index - 1);
   const brokeMa20 = close < ma.ma20 && closes[index - 1] >= movingAverage(closes, 20, index - 1);
+  const brokeMa60 = ma.ma60 !== null && close < ma.ma60 && closes[index - 1] >= movingAverage(closes, 60, index - 1);
 
   const kdjDead = crossedDown(k, d, index, 5);
   const skdjDead = crossedDown(sk, sd, index, 5);
@@ -254,6 +260,7 @@ export function calculateIndicators(bars) {
     aboveMa20,
     reclaimedMa20,
     brokeMa20,
+    brokeMa60,
     kdjDead,
     rsiDead,
     overheated,
@@ -378,26 +385,41 @@ function signed(value, suffix = "%") {
 }
 
 function emojiFor(kind) {
-  return kind === "risk" || kind === "risk_upgrade" ? "⚠️" : kind === "confirm" ? "🚀" : kind === "trial" ? "🟢" : "👀";
+  return kind === "risk" || kind === "risk_upgrade" || kind.startsWith("break_")
+    ? "⚠️"
+    : kind === "confirm"
+      ? "🚀"
+      : kind === "trial"
+        ? "🟢"
+        : "👀";
 }
 
 export function formatRadarMessage(events, snapshots, now = new Date()) {
-  const lines = [`### 纳指雷达 · ${events.map((event) => STATE_LABELS[event.kind]).join(" / ")}`, ""];
+  const lines = [`纳指雷达 · ${events.map((event) => STATE_LABELS[event.kind]).join(" / ")}`, ""];
   for (const event of events) {
     const s = event.snapshot;
     const i = s.indicators;
-    lines.push(`${emojiFor(event.kind)} **${s.name} ${s.symbol}｜${STATE_LABELS[event.kind]}**`);
-    lines.push(
-      `现价 ${s.price}｜1日 ${signed(i.chg1d)}｜5日 ${signed(i.chg5d)}｜1月 ${signed(i.chg1m)}｜3月 ${signed(i.chg3m)}`
-    );
-    lines.push(
-      `MA20 ${i.ma20 ?? "—"} / MA60 ${i.ma60 ?? "—"} / MA200 ${i.ma200 ?? "—"}｜RSI6 ${i.rsi6 ?? "—"}｜KDJ ${i.k ?? "—"}/${i.d ?? "—"}｜SKDJ ${i.sk ?? "—"}/${i.sd ?? "—"}｜MACD柱 ${i.macdHist ?? "—"}`
-    );
+    lines.push(`${emojiFor(event.kind)} ${s.name} ${s.symbol}｜${STATE_LABELS[event.kind]}`);
+    lines.push(`现价 ${s.price}`);
+    lines.push(`1日 ${signed(i.chg1d)}`);
+    lines.push(`5日 ${signed(i.chg5d)}`);
+    lines.push(`1月 ${signed(i.chg1m)}`);
+    lines.push(`3月 ${signed(i.chg3m)}`);
+    lines.push(`MA20 ${i.ma20 ?? "—"}`);
+    lines.push(`MA60 ${i.ma60 ?? "—"}`);
+    lines.push(`MA200 ${i.ma200 ?? "—"}`);
+    lines.push(`RSI6 ${i.rsi6 ?? "—"}`);
+    lines.push(`KDJ ${i.k ?? "—"}/${i.d ?? "—"}`);
+    lines.push(`SKDJ ${i.sk ?? "—"}/${i.sd ?? "—"}`);
+    lines.push(`MACD柱 ${i.macdHist ?? "—"}`);
     if (s.market === "CN") {
-      lines.push(`溢价率 ${signed(s.premiumRate)}${s.turnoverRate !== null ? `｜换手率 ${s.turnoverRate}%` : ""}`);
+      lines.push(`溢价率 ${signed(s.premiumRate)}`);
+      if (s.turnoverRate !== null) lines.push(`换手率 ${s.turnoverRate}%`);
     }
     let advice = STATE_ADVICE[event.kind];
     if (event.kind === "confirm" && i.confirmReason) advice = `${i.confirmReason}。${advice}`;
+    if (event.kind.startsWith("break_") && i.macdDead) advice += " MACD 同步死叉，注意动量与均线共振。";
+    if (event.kind.startsWith("break_") && i.risk) advice += " 高位动量指标也已转弱。";
     if (s.market === "CN" && s.premiumRate !== null && s.premiumRate >= 10) {
       advice += ` 当前溢价 ${s.premiumRate}% 偏高，不宜只看技术信号追价。`;
     } else if (i.rsi6 !== null && i.rsi6 >= 75 && (event.kind === "confirm" || event.kind === "trial")) {
@@ -407,18 +429,27 @@ export function formatRadarMessage(events, snapshots, now = new Date()) {
     lines.push("");
   }
 
-  if (snapshots.length > 1) {
-    lines.push("**另一市场快照**");
-    for (const s of snapshots) {
-      if (events.some((event) => event.snapshot.code === s.code)) continue;
+  const others = snapshots.filter((s) => !events.some((event) => event.snapshot.code === s.code));
+  if (others.length) {
+    lines.push(`另一市场快照${others.length === 1 ? ` ${others[0].symbol}` : ""}`);
+    for (const s of others) {
+      if (others.length > 1) lines.push(s.symbol);
       const i = s.indicators;
-      lines.push(
-        `${s.symbol} ${s.price}（${signed(s.changePct)}）｜5日 ${signed(i.chg5d)} / 1月 ${signed(i.chg1m)} / 3月 ${signed(i.chg3m)}｜RSI6 ${i.rsi6}｜MACD柱 ${i.macdHist}`
-      );
+      lines.push(`${s.price}（${signed(s.changePct)}）`);
+      lines.push(`5日 ${signed(i.chg5d)}`);
+      lines.push(`1月 ${signed(i.chg1m)}`);
+      lines.push(`3月 ${signed(i.chg3m)}`);
+      lines.push(`RSI6 ${i.rsi6 ?? "—"}`);
+      lines.push(`MACD柱 ${i.macdHist ?? "—"}`);
     }
     lines.push("");
   }
-  lines.push(`数据K线 ${snapshots.map((s) => `${s.symbol}:${s.barDate}`).join(" / ")} · 盘中动态值会变化，收盘确认更可靠。信号仅用于机动仓管理，非投资建议。`);
+  snapshots.forEach((s, index) => {
+    const suffix = index === snapshots.length - 1
+      ? " · 盘中动态值会变化，收盘确认更可靠。信号仅用于机动仓管理，非投资建议。"
+      : "";
+    lines.push(`数据K线 ${s.symbol}:${s.barDate}${suffix}`);
+  });
   return lines.join("\n");
 }
 
@@ -463,6 +494,9 @@ export async function runNasdaqRadar(env = process.env, options = {}) {
       // 但 risk 的 active 也置 true，避免次日又退回推一条普通减仓。
       { kind: "risk", on: i.risk },
       { kind: "risk_upgrade", on: i.riskUpgrade },
+      // 均线跌破是独立风控事件，只对 159941 启用；QQQ 仅展示均线数值。
+      { kind: "break_ma20", on: snapshot.code === "159941.SZ" && i.brokeMa20 },
+      { kind: "break_ma60", on: snapshot.code === "159941.SZ" && i.brokeMa60 },
     ];
 
     const pending = [];
@@ -483,7 +517,7 @@ export async function runNasdaqRadar(env = process.env, options = {}) {
 
     // 同一标的同一轮可能同时满足「回调观察」和「高位减仓」等矛盾状态，
     // 只推优先级最高的一条；其余状态仍记录，后续升级时可继续提示。
-    const priority = ["risk_upgrade", "risk", "confirm", "trial", "pullback"];
+    const priority = ["break_ma60", "break_ma20", "risk_upgrade", "risk", "confirm", "trial", "pullback"];
     const kind = priority.find((name) => pending.includes(name));
     if (kind) events.push({ kind, snapshot });
     if (kind && !dryRun) {
@@ -515,7 +549,7 @@ export async function runNasdaqRadar(env = process.env, options = {}) {
   if (events.length) {
     message = formatRadarMessage(events, snapshots, now);
     if (!dryRun && send) {
-      delivery = await sendToDingtalk(message, `纳指雷达 ${STATE_LABELS[events[0].kind]}`, env, "markdown");
+      delivery = await sendToDingtalk(message, `纳指雷达 ${STATE_LABELS[events[0].kind]}`, env, "text");
       if (!delivery.ok) {
         // 推送失败不写入 lastSent，并清除对应 active 边沿，下一轮可重新触发。
         for (const event of events) {
