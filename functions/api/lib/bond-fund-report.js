@@ -154,6 +154,7 @@ export function renderStableTop(topList, navDate) {
   }
   topList.forEach((f, i) => {
     lines.push(`#${i + 1} ${f.code} ${f.name}`);
+    lines.push(` 5日 ${fmtSigned(f.chg1w)}`);
     lines.push(` 1月 ${fmtSigned(f.chg1m)}`);
     lines.push(` 3月 ${fmtSigned(f.chg3m)}`);
     lines.push(` 6月 ${fmtSigned(f.chg6m)}`);
