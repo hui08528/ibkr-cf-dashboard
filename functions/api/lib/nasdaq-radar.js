@@ -215,15 +215,16 @@ export function calculateIndicators(bars) {
   const highRisk = overheated && nearHigh && momentumGroups >= 2 && (redShrinking || macdDead);
   const riskUpgrade = highRisk && (macdDead || close < ma.ma20);
 
-  // 收盘/盘中价有效突破此前20日平台（不含当日），且要求阳线或MACD配合，减少假突破。
-  const platformBreakout = close > previousHigh20 && close > ma.ma20 && dif[index] > dea[index];
+  // 平台突破：盘中价须比此前20日平台高点高出至少 0.5%，过滤盘中只高出 0.06%
+  // 这类勉强穿越造成的抖动；且要求 MACD 多头（DIF>DEA）减少假突破。
+  const platformBreakout = close > previousHigh20 * 1.005 && close > ma.ma20 && dif[index] > dea[index];
   const trendConfirm = reclaimedMa60 || reclaimedMa200 || platformBreakout;
   const confirmReason = reclaimedMa200
-    ? "收盘站上 MA200"
+    ? "站上 MA200"
     : reclaimedMa60
-      ? "收盘站上 MA60"
+      ? "站上 MA60"
       : platformBreakout
-        ? "收盘突破近20日平台且 MACD 多头"
+        ? "突破近20日平台且 MACD 多头"
         : "";
 
   const pullback = returns.chg5d < 0 && returns.chg1m > 0 && returns.chg3m > 0;
@@ -302,6 +303,13 @@ async function loadSnapshot(meta) {
     premium = await fetchQdiiPremium(meta.symbol, indicators.close).catch(() => null);
   }
 
+  // 是否已收盘：不在常规交易时段，或用当日完整日K（最后一根 close 已定稿）。
+  // 盘中最后一根动态K线 close = 当时最新价，收盘后该K线 close 更新为收盘价。
+  const now = new Date();
+  const confirmed = !isMarketSession(meta, now);
+  const lastBarIsToday = normalized.at(-1).date ===
+    `${timeParts(meta.timezone, now).year}-${timeParts(meta.timezone, now).month}-${timeParts(meta.timezone, now).day}`;
+
   return {
     ...meta,
     barDate: normalized.at(-1).date,
@@ -310,6 +318,8 @@ async function loadSnapshot(meta) {
     premiumRate: premium?.premiumRate ?? null,
     turnoverRate: premium?.turnoverRate ?? null,
     scale: premium?.scale ?? null,
+    confirmed,
+    lastBarIsToday,
     indicators,
   };
 }
@@ -417,7 +427,11 @@ export function formatRadarMessage(events, snapshots, now = new Date()) {
       if (s.turnoverRate !== null) lines.push(`换手率 ${s.turnoverRate}%`);
     }
     let advice = STATE_ADVICE[event.kind];
-    if (event.kind === "confirm" && i.confirmReason) advice = `${i.confirmReason}。${advice}`;
+    if (event.kind === "confirm" && i.confirmReason) {
+      // 已收盘：当日完整日K定稿，标注「收盘确认」；仍在交易时段：盘中动态K，标注「盘中」。
+      const confirmSuffix = s.confirmed ? "（收盘确认）" : "（盘中）";
+      advice = `${i.confirmReason}${confirmSuffix}。${advice}`;
+    }
     if (event.kind.startsWith("break_") && i.macdDead) advice += " MACD 同步死叉，注意动量与均线共振。";
     if (event.kind.startsWith("break_") && i.risk) advice += " 高位动量指标也已转弱。";
     if (s.market === "CN" && s.premiumRate !== null && s.premiumRate >= 10) {
